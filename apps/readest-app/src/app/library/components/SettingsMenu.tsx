@@ -38,6 +38,14 @@ import { selectDirectory } from '@/utils/bridge';
 import { nextThemeMode } from '@/utils/ambientLight';
 import UserAvatar from '@/components/UserAvatar';
 import MenuItem from '@/components/MenuItem';
+import {
+  HardcoverClient,
+  HardcoverSyncMapStore,
+  createHardcoverTokenStore,
+  isHardcoverConnected,
+} from '@/services/hardcover';
+import { rateLibrary } from '@/services/enrichment/ratings';
+import { eventDispatcher } from '@/utils/event';
 import Quota from '@/components/Quota';
 import Menu from '@/components/Menu';
 import { type AppLockDialogMode, useAppLockStore } from '@/store/appLockStore';
@@ -95,6 +103,39 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
     setIsDropdownOpen?.(false);
   };
   const { isSyncing, setLibrary } = useLibraryStore();
+
+  const handleRateLibrary = async () => {
+    setIsDropdownOpen?.(false);
+    if (!appService || !isHardcoverConnected(settings.hardcover)) return;
+    const client = new HardcoverClient(
+      settings.hardcover,
+      new HardcoverSyncMapStore(appService),
+      createHardcoverTokenStore(envConfig),
+    );
+    const books = useLibraryStore.getState().library;
+    const toast = (message: string, timeout = 2000) =>
+      eventDispatcher.dispatch('toast', { type: 'info', message, timeout });
+    toast(_('Fetching ratings…'));
+    let result;
+    try {
+      result = await rateLibrary(appService, client, books, (done, total) =>
+        toast(_('Ratings {{done}} of {{total}}', { done, total })),
+      );
+    } catch (e) {
+      console.warn('[ratings] library run failed', e);
+      toast(_('Fetching ratings failed: {{error}}', { error: String(e) }), 8000);
+      return;
+    }
+    const { rated, failed, skipped } = result;
+    toast(
+      _('Ratings done: {{rated}} fetched, {{skipped}} already had one, {{failed}} failed', {
+        rated,
+        skipped,
+        failed,
+      }),
+      6000,
+    );
+  };
   const { stats, hasActiveTransfers, setIsTransferQueueOpen } = useTransferQueue();
 
   const openTransferQueue = () => {
@@ -415,6 +456,9 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
       />
       <MenuItem label={_('Reading Statistics')} Icon={PiChartBar} onClick={openReadingStats} />
       <MenuItem label={_('Vocabulary')} Icon={PiCardsThree} onClick={openVocabulary} />
+      {isHardcoverConnected(settings.hardcover) && (
+        <MenuItem label={_('Fetch ratings for library')} onClick={handleRateLibrary} />
+      )}
       <MenuItem label={_('Settings')} Icon={PiGear} onClick={openSettingsDialog} />
       <hr aria-hidden='true' className='border-base-200 my-1' />
       <MenuItem label={_('Advanced Settings')}>

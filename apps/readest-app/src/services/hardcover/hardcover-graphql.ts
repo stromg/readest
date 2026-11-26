@@ -18,6 +18,14 @@ query SearchBooks($query: String!) {
 }
 `;
 
+export const QUERY_SEARCH_RATINGS = `
+query SearchRatings($query: String!) {
+  search(query: $query, query_type: "Book", per_page: 5, page: 1) {
+    results
+  }
+}
+`;
+
 export const QUERY_GET_EDITION = `
 query GetEdition($isbn: [String!]!, $user_id: Int!) {
   editions(

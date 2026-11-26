@@ -13,6 +13,7 @@ import {
 import {
   QUERY_GET_USER_ID,
   QUERY_SEARCH_BOOKS,
+  QUERY_SEARCH_RATINGS,
   QUERY_GET_EDITION,
   QUERY_GET_BOOKS,
   MUTATION_INSERT_USER_BOOK,
@@ -517,6 +518,20 @@ export class HardcoverClient {
       readersCount: row.users_read_count ?? null,
       ...rowFlags(row),
     };
+  }
+
+  /**
+   * One book search, returned as Hardcover's raw search documents (rating, genres,
+   * tags, description...). Callers cache the whole thing; no user lookup needed.
+   */
+  async searchBookDocuments(query: string): Promise<Record<string, unknown>[]> {
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+    const data = await this.request<
+      { query: string },
+      { search: { results: { hits?: Array<{ document: Record<string, unknown> }> } } }
+    >(QUERY_SEARCH_RATINGS, { query: trimmed });
+    return (data.search.results.hits ?? []).map((h) => h.document);
   }
 
   /** Search Hardcover for the "Link Book" picker; results keep the search rank. */

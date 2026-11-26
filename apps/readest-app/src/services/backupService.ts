@@ -13,6 +13,15 @@ import { stampBookConfigSchema } from '@/utils/serializer';
 import { configureZip } from '@/utils/zip';
 import { mergeEntries } from '@/services/vocabulary/entry';
 import {
+  exportApiCache,
+  exportRatings,
+  importApiCache,
+  importRatings,
+} from '@/services/enrichment/ratings';
+
+/** Ratings and stored service responses (enrichment.db). */
+const ENRICHMENT_BACKUP_FILENAME = 'enrichment.json';
+import {
   VOCABULARY_FILENAME,
   parseVocabularyFile,
   readVocabularyFile,
@@ -388,6 +397,20 @@ async function collectBackupEntries(
     });
   } catch (error) {
     console.warn('Skipping statistics backup:', error);
+  }
+
+  // Ratings and every stored service response live in enrichment.db.
+  try {
+    const ratings = await exportRatings(appService);
+    const apiCache = await exportApiCache(appService);
+    if (ratings.length || apiCache.length) {
+      texts.push({
+        name: ENRICHMENT_BACKUP_FILENAME,
+        content: JSON.stringify({ ratings, apiCache }),
+      });
+    }
+  } catch (error) {
+    console.warn('Skipping enrichment backup:', error);
   }
 
   // The vocabulary builder's words live in the Data dir too. Save any change
@@ -826,6 +849,18 @@ export async function restoreFromBackupZip(
       await stats.applyRemoteEvents(books, events);
     } catch (error) {
       console.warn('Failed to restore statistics from backup:', error);
+    }
+  }
+
+  const enrichmentEntry = fileEntries.find((e) => e.filename === ENRICHMENT_BACKUP_FILENAME);
+  if (enrichmentEntry) {
+    try {
+      const data = await enrichmentEntry.getData!(new Uint8ArrayWriter());
+      const { ratings = [], apiCache = [] } = JSON.parse(new TextDecoder().decode(data));
+      await importApiCache(appService, apiCache);
+      await importRatings(appService, ratings);
+    } catch (error) {
+      console.warn('Failed to restore enrichment from backup:', error);
     }
   }
 

@@ -163,7 +163,11 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
         toggleSelection(book.hash);
         return;
       }
-      await openBook(book);
+      if (isAudiobook(book)) {
+        await openBook(book);
+        return;
+      }
+      eventDispatcher.dispatch('show-book-page', { book });
     },
     [isSelectMode, openBook, toggleSelection],
   );

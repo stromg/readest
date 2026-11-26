@@ -74,6 +74,38 @@ const migrations: Record<SchemaType, MigrationEntry[]> = {
       `,
     },
   ],
+  enrichment: [
+    {
+      name: '2026112601_book_ratings',
+      sql: `
+        CREATE TABLE IF NOT EXISTS book_ratings (
+          book_hash TEXT NOT NULL,
+          source TEXT NOT NULL,
+          source_id TEXT,
+          url TEXT,
+          rating REAL,
+          ratings_count INTEGER,
+          users_count INTEGER,
+          fetched_at INTEGER NOT NULL,
+          PRIMARY KEY (book_hash, source)
+        );
+      `,
+    },
+    {
+      // Every response from an outside service, stored whole so no query runs twice
+      // and later features (genres, descriptions) read it instead of re-asking.
+      name: '2026112602_api_cache',
+      sql: `
+        CREATE TABLE IF NOT EXISTS api_cache (
+          source TEXT NOT NULL,
+          query TEXT NOT NULL,
+          response TEXT NOT NULL,
+          fetched_at INTEGER NOT NULL,
+          PRIMARY KEY (source, query)
+        );
+      `,
+    },
+  ],
   'hardcover-sync': [
     {
       name: '2026032901_hardcover_note_mappings',
