@@ -150,6 +150,9 @@ import TransferQueuePanel from './components/TransferQueuePanel';
 const AUTO_IMPORT_MIN_SIZE_BYTES = 20 * 1024;
 
 const IMPORT_CONCURRENCY = 4;
+// A file whose read never settles (a cloud-drive file that fails to download)
+// must not hold an import slot forever: give up on it and move on.
+const IMPORT_FILE_TIMEOUT_MS = 3 * 60 * 1000;
 // How often the library index is persisted during a long import (#5601). A
 // crash/kill mid-run loses at most this much work instead of the entire run;
 // keep it long enough that the full-library serialization stays a rounding
@@ -1094,16 +1097,25 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         // `externalLibraryFolders` and incorrectly fall back to copy
         // mode. Pulling the latest snapshot from zustand fixes this.
         const liveSettings = useSettingsStore.getState().settings;
-        const book = await ingestFile(
-          {
-            file,
-            books: library,
-            lookupIndex,
-            groupId: resolvedGroupId,
-            groupName: resolvedGroupName,
-          },
-          { appService, settings: liveSettings, isLoggedIn: !!user, appBooksPrefix },
-        );
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const book = await Promise.race([
+          ingestFile(
+            {
+              file,
+              books: library,
+              lookupIndex,
+              groupId: resolvedGroupId,
+              groupName: resolvedGroupName,
+            },
+            { appService, settings: liveSettings, isLoggedIn: !!user, appBooksPrefix },
+          ),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error('Timed out reading the file')),
+              IMPORT_FILE_TIMEOUT_MS,
+            );
+          }),
+        ]).finally(() => clearTimeout(timer));
         if (!book) return null;
         successfulImports.push(book.title);
         return book;

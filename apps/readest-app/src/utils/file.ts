@@ -534,6 +534,9 @@ export class RemoteFile extends File implements ClosableFile {
   override slice(start = 0, end = this.size, contentType = this.type): Blob {
     // console.log(`Slicing: ${start}-${end}, size: ${end - start}`);
     const dataPromise = this.fetchRange(start, end - 1);
+    // A slice nobody reads (its consumer already failed) must not surface as an
+    // unhandled rejection; readers still get the error from dataPromise.
+    dataPromise.catch(() => {});
 
     return new DeferredBlob(dataPromise, contentType);
   }
