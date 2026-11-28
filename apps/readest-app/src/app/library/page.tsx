@@ -150,8 +150,8 @@ import TransferQueuePanel from './components/TransferQueuePanel';
 const AUTO_IMPORT_MIN_SIZE_BYTES = 20 * 1024;
 
 const IMPORT_CONCURRENCY = 4;
-// A file whose read never settles (a cloud-drive file that fails to download)
-// must not hold an import slot forever: give up on it and move on.
+// fork: upstream-candidate: skip a file that never finishes loading
+// (e.g. a cloud file that fails to download) instead of stalling the import.
 const IMPORT_FILE_TIMEOUT_MS = 3 * 60 * 1000;
 // How often the library index is persisted during a long import (#5601). A
 // crash/kill mid-run loses at most this much work instead of the entire run;
