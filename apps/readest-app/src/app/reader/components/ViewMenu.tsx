@@ -5,7 +5,15 @@ import { useRouter } from 'next/navigation';
 import { BiMoon, BiSun } from 'react-icons/bi';
 import { PiGear, PiChartBar, PiCardsThree } from 'react-icons/pi';
 import { TbSunMoon } from 'react-icons/tb';
-import { MdZoomOut, MdZoomIn, MdCheck, MdInfoOutline, MdOutlineSensors } from 'react-icons/md';
+import {
+  MdZoomOut,
+  MdZoomIn,
+  MdCheck,
+  MdInfoOutline,
+  MdOutlineSensors,
+  MdRotateLeft,
+  MdRotateRight,
+} from 'react-icons/md';
 import { MdRemove, MdAdd, MdContrast } from 'react-icons/md';
 import { MdSync, MdSyncProblem } from 'react-icons/md';
 import { IoMdExpand } from 'react-icons/io';
@@ -43,6 +51,7 @@ import { saveViewSettings } from '@/helpers/settings';
 import { canToggleFullScreen, toggleFullScreen } from '@/utils/window';
 import { setCoverSpread } from '@/utils/spread';
 import MenuItem from '@/components/MenuItem';
+import { useBookDataStore } from '@/store/bookDataStore';
 import Menu from '@/components/Menu';
 
 interface ViewMenuProps {
@@ -64,6 +73,8 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
   const { getView, getViewSettings, getViewState, getProgress, setViewSettings, recreateViewer } =
     useReaderStore();
   const config = useBookConfig(bookKey)!;
+  const { saveConfig, setConfig } = useBookDataStore();
+  const { settings } = useSettingsStore();
   const bookData = useBookData(bookKey)!;
   const viewSettings = getViewSettings(bookKey)!;
   const viewState = getViewState(bookKey);
@@ -101,6 +112,18 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
   const [applyThemeToPDF, setApplyThemeToPDF] = useState(viewSettings!.applyThemeToPDF!);
   const [rtlSpread, setRtlSpread] = useState(bookData?.bookDoc?.dir === 'rtl');
 
+  // Turn a sideways scan a quarter turn either way; the book reopens rotated.
+  const rotatePages = async (step: 90 | -90) => {
+    const pdfRotation = ((config.pdfRotation ?? 0) + step + 360) % 360;
+    setConfig(bookKey, { pdfRotation });
+    await saveConfig(
+      envConfig,
+      bookKey,
+      { ...config, pdfRotation, updatedAt: Date.now() },
+      settings,
+    );
+    recreateViewer(envConfig, bookKey);
+  };
   const zoomIn = () => setZoomLevel((prev) => Math.min(prev + ZOOM_STEP, MAX_ZOOM_LEVEL));
   const zoomOut = () => setZoomLevel((prev) => Math.max(prev - ZOOM_STEP, MIN_ZOOM_LEVEL));
   const resetZoom = () => setZoomLevel(100);
@@ -374,6 +397,31 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
               <MdZoomIn />
             </button>
           </div>
+
+          {bookData.book?.format === 'PDF' && (
+            <div
+              title={_('Rotate Pages')}
+              className='mt-2 flex items-center justify-between rounded-md'
+            >
+              <button
+                title={_('Rotate Left')}
+                onClick={() => void rotatePages(-90)}
+                className='hover:bg-base-300 text-base-content rounded-full p-2'
+              >
+                <MdRotateLeft />
+              </button>
+              <span className='text-base-content w-[50%] text-center text-sm'>
+                {_('Rotation')} {config.pdfRotation ?? 0}°
+              </span>
+              <button
+                title={_('Rotate Right')}
+                onClick={() => void rotatePages(90)}
+                className='hover:bg-base-300 text-base-content rounded-full p-2'
+              >
+                <MdRotateRight />
+              </button>
+            </div>
+          )}
 
           <div
             title={_('Contrast')}

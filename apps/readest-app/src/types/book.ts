@@ -758,6 +758,11 @@ export interface BookConfig {
    * like widePages: it depends on this screen's zoom and size.
    */
   panX?: number;
+  /**
+   * Extra rotation for a PDF's pages in degrees (0, 90, 180, 270), for scans
+   * stored sideways. Device-local like widePages.
+   */
+  pdfRotation?: number;
 
   lastSyncedAtConfig?: number;
   lastSyncedAtNotes?: number;

@@ -221,6 +221,8 @@ export interface DocumentLoaderOptions {
    * each again as it loads, which `onFound` hears of. Only the reader asks.
    */
   widePages?: WidePagesOptions;
+  /** Extra rotation for a PDF's pages, in degrees. */
+  pdfRotation?: number;
 }
 
 type PDFJSGlobal = {
@@ -321,11 +323,13 @@ export class DocumentLoader {
   private file: File;
   private nativeFilePath?: string;
   private widePages?: WidePagesOptions;
+  private pdfRotation?: number;
 
   constructor(file: File, options: DocumentLoaderOptions = {}) {
     this.file = file;
     this.nativeFilePath = options.nativeFilePath;
     this.widePages = options.widePages;
+    this.pdfRotation = options.pdfRotation;
   }
 
   private async isZip(): Promise<boolean> {
@@ -687,7 +691,7 @@ export class DocumentLoader {
       } else if (await this.isPDF()) {
         await configurePDFWorker();
         const { makePDF } = await import('foliate-js/pdf.js');
-        book = await makePDF(this.file);
+        book = await makePDF(this.file, { rotation: this.pdfRotation });
         format = 'PDF';
       } else if (await (await import('foliate-js/mobi.js')).isMOBI(this.file)) {
         const fflate = await import('foliate-js/vendor/fflate.js');

@@ -295,6 +295,7 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
           const doc = await new DocumentLoader(file, {
             nativeFilePath: nativeFilePath ?? undefined,
             widePages: makeWidePages(config),
+            pdfRotation: config.pdfRotation,
           }).open();
           bookDoc = doc.book;
           docFormat = doc.format;
