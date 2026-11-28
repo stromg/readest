@@ -295,13 +295,26 @@ export async function getCachedImageUrl(ctx: CoverContext, pathOrUrl: string): P
   const cachedKey = `img_${md5(pathOrUrl)}`;
   const cachePrefix = await ctx.fs.getPrefix('Cache');
   const cachedPath = `${cachePrefix}/${cachedKey}`;
-  if (await ctx.fs.exists(cachedPath, 'None')) {
-    return await ctx.fs.getImageURL(cachedPath);
-  } else {
-    const file = await ctx.fs.openFile(pathOrUrl, 'None');
-    await ctx.fs.writeFile(cachedKey, 'Cache', await file.arrayBuffer());
+  // An empty file is a failed earlier download: fetch it again.
+  if (
+    (await ctx.fs.exists(cachedPath, 'None')) &&
+    (await ctx.fs.stats(cachedPath, 'None')).size > 0
+  ) {
     return await ctx.fs.getImageURL(cachedPath);
   }
+  let bytes: ArrayBuffer;
+  if (isValidURL(pathOrUrl) && ctx.appPlatform !== 'web') {
+    // fork: upstream-candidate: stops images being cached as empty files when
+    // the server sends no size (a HEAD request then reported 0 bytes).
+    const res = await tauriFetch(pathOrUrl, { method: 'GET' });
+    if (!res.ok) throw new Error(`Failed to fetch image: ${res.status}`);
+    bytes = await res.arrayBuffer();
+  } else {
+    bytes = await (await ctx.fs.openFile(pathOrUrl, 'None')).arrayBuffer();
+  }
+  if (!bytes.byteLength) throw new Error(`Image is empty: ${pathOrUrl}`);
+  await ctx.fs.writeFile(cachedKey, 'Cache', bytes);
+  return await ctx.fs.getImageURL(cachedPath);
 }
 
 export async function generateCoverImageUrl(ctx: CoverContext, book: Book): Promise<string> {
