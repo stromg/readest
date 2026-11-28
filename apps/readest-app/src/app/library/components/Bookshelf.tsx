@@ -25,6 +25,7 @@ import {
   canRemoveFromDeviceOnly,
   createBookFilter,
   createBookSorter,
+  applyBookTagEdits,
   ensureLibraryGroupByType,
   expandBookshelfSelection,
   getCommonGroupName,
@@ -50,7 +51,15 @@ import {
   getActiveBookshelfGroupBy,
   resolveBookshelfGroupBy,
 } from '@/services/bookshelves/grouping';
-import { updateBookshelf } from '@/services/bookshelves/persistence';
+import { saveBookshelfDraft, updateBookshelf } from '@/services/bookshelves/persistence';
+import {
+  listNames,
+  lockLibraryShelf,
+  nextSelectionList,
+  withListShelf,
+} from '@/services/enrichment/lists';
+import ListNameModal, { type ListChanges } from './ListNameModal';
+import { copyToKobo, deleteFromKobo, KOBO_LIST } from '@/services/enrichment/kobo';
 import { saveBookshelfGroupChanges } from '@/services/bookshelves/groupChanges';
 import {
   bookshelfItemId,
@@ -80,6 +89,8 @@ import DeleteConfirmAlert from '@/components/DeleteConfirmAlert';
 import Spinner from '@/components/Spinner';
 import ModalPortal from '@/components/ModalPortal';
 import BookshelfItem from './BookshelfItem';
+import { EditionsContext } from './bookpage/EditionsContext';
+import { groupEditions } from '@/services/enrichment/editions';
 import { BookshelfDragDrop, BookshelfDragItem, type BookshelfDrop } from './BookshelfDragDrop';
 import SelectModeActions from './SelectModeActions';
 import ShareBookDialog from './ShareBookDialog';
@@ -123,6 +134,8 @@ interface BookshelfProps {
 }
 
 const DEFAULT_FOOTER_HEIGHT = 34;
+
+const EXPANDED_SHELVES_KEY = 'readest.expandedShelves';
 
 const Bookshelf: React.FC<BookshelfProps> = ({
   libraryBooks,
@@ -236,6 +249,28 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const [showStatusAlert, setShowStatusAlert] = useState(false);
   const [showGroupingModal, setShowGroupingModal] = useState(false);
   const [tagBookHashes, setTagBookHashes] = useState<string[] | null>(null);
+  const [listBookHashes, setListBookHashes] = useState<string[] | null>(null);
+  // The list every book in the selection was picked from (null: mixed, or
+  // not a list). Then Delete only takes the books off that list.
+  const [selectionList, setSelectionList] = useState<string | null | undefined>(undefined);
+  // Books waiting for "Delete from your Kobo?" to be confirmed.
+  const [koboRemoval, setKoboRemoval] = useState<string[] | null>(null);
+  // fork: carousel shelves opened out to a full grid, remembered on this device.
+  const [expandedShelves, setExpandedShelves] = useState<Set<string>>(
+    () => new Set(JSON.parse(localStorage.getItem(EXPANDED_SHELVES_KEY) || '[]') as string[]),
+  );
+  const toggleShelf = useCallback((id: string) => {
+    setExpandedShelves((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      localStorage.setItem(EXPANDED_SHELVES_KEY, JSON.stringify([...next]));
+      return next;
+    });
+  }, []);
+  const noteSelectionShelf = useCallback((shelf: BookshelfDefinition) => {
+    setSelectionList((prev) => nextSelectionList(prev, shelf));
+  }, []);
   const [importBookUrl] = useState(searchParams?.get('url') || '');
 
   // Bumped by each deletion run and by Cancel; a run stops once it is stale.
@@ -298,10 +333,19 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   // the one settings field it reads keeps unrelated settings writes from
   // re-filtering and re-sorting every shelf.
   const absServers = useABSServerStore((state) => state.servers);
+  // One card per book: other formats of the same title and author are folded
+  // into the best one (EPUB first); the card lists them, the book page picks.
+  const editionGroups = useMemo(
+    () => groupEditions(libraryBooks.filter((book) => !book.deletedAt)),
+    [libraryBooks],
+  );
   const visibleBooks = useMemo(
-    () => libraryBooks.filter((book) => !book.deletedAt && !isAbsBookOrphaned(book)),
+    () =>
+      libraryBooks.filter(
+        (book) => !book.deletedAt && !isAbsBookOrphaned(book) && editionGroups.isPrimary(book),
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [libraryBooks, absServers, settings.absServers],
+    [libraryBooks, absServers, settings.absServers, editionGroups],
   );
 
   const filteredBooks = useMemo(() => {
@@ -379,10 +423,16 @@ const Bookshelf: React.FC<BookshelfProps> = ({
         : results.filter((r) => !groupId || r.definition.id === activeShelfId)
     )
       .map((result) => {
+        // fork: the Library shelf, and a folder opened from it, is always a grid.
+        const shelf = lockLibraryShelf(result.definition);
         const definition: BookshelfDefinition = {
-          ...result.definition,
-          layout: resolveBookshelfLayout(result.definition, viewMode),
+          ...shelf,
+          layout:
+            shelf === result.definition ? resolveBookshelfLayout(shelf, viewMode) : shelf.layout,
         };
+        // fork: an opened-out carousel shows all its books as a grid.
+        if (shelf.layout === 'carousel' && expandedShelves.has(shelf.id))
+          definition.layout = 'grid';
         // Legacy group links have no shelf and use their URL/global grouping.
         if (groupId) {
           definition.useGlobalGrouping = false;
@@ -391,6 +441,8 @@ const Bookshelf: React.FC<BookshelfProps> = ({
         return {
           definition,
           hideHeading: definition.id === 'default',
+          expandable: shelf.layout === 'carousel',
+          expanded: shelf.layout === 'carousel' && expandedShelves.has(definition.id),
           items: presentBookshelf(
             { ...result, definition },
             { libraryGroupBy: globalGroupBy },
@@ -420,6 +472,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     uiLanguage,
     pageDurations,
     manualGroupName,
+    expandedShelves,
     _,
   ]);
   const sortedBookshelfItems = useMemo(
@@ -583,7 +636,43 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const confirmDeleteLocalCopies = () =>
     runDeletion(getBooksToDelete().filter(canRemoveFromDeviceOnly), handleBookDeleteLocalCopy);
 
+  const removeFromKobo = async (hashes: string[]) => {
+    const toast = (message: string) =>
+      eventDispatcher.dispatch('toast', { type: 'info', message, timeout: 6000 });
+    const app = await envConfig.getAppService();
+    const removed = await deleteFromKobo(app, libraryBooks, hashes).catch((e) => {
+      console.warn('[kobo] delete failed', e);
+      return undefined;
+    });
+    if (removed === null) return toast(_('Plug in your Kobo to remove books from it.'));
+    if (removed === undefined) return toast(_('Could not delete the books from your Kobo.'));
+    const updated = applyBookTagEdits(libraryBooks, hashes, { add: [], remove: [KOBO_LIST] });
+    setLibrary(updated);
+    await app.saveLibraryBooks(updated);
+    toast(_('Deleted {{count}} books from your Kobo', { count: removed }));
+  };
+
   const deleteSelectedBooks = () => {
+    if (selectionList === KOBO_LIST) {
+      setKoboRemoval(getSelectedBooks());
+      setShowSelectModeActions(false);
+      return;
+    }
+    if (selectionList) {
+      const hashes = getSelectedBooks();
+      const updated = applyBookTagEdits(libraryBooks, hashes, { add: [], remove: [selectionList] });
+      setLibrary(updated);
+      void appService?.saveLibraryBooks(updated);
+      handleSetSelectMode(false);
+      eventDispatcher.dispatch('toast', {
+        type: 'info',
+        message: _('Removed {{count}} books from {{list}}', {
+          count: hashes.length,
+          list: selectionList,
+        }),
+      });
+      return;
+    }
     // Expand any group ids in the selection into the book hashes they
     // visually represent — `generateBookshelfItems` rolls nested-folder
     // books into the parent group, and we want every one of them queued
@@ -597,6 +686,56 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const groupSelectedBooks = () => {
     setShowSelectModeActions(false);
     setShowGroupingModal(true);
+  };
+
+  const listSelectedBooks = () => {
+    setListBookHashes(expandBookshelfSelection(getSelectedBooks(), sortedBookshelfItems));
+    setShowSelectModeActions(false);
+  };
+
+  // Reading lists are tags with a shelf each: change the books' tags, and add
+  // a shelf for a new list.
+  const changeLists = async (changes: ListChanges, hashes: string[]) => {
+    let add = changes.created ? [...changes.add, changes.created] : changes.add;
+    let updated = libraryBooks;
+    // On my Kobo mirrors the device: adding to it copies the books there.
+    if (add.includes(KOBO_LIST)) {
+      add = add.filter((l) => l !== KOBO_LIST);
+      const app = await envConfig.getAppService();
+      const books = libraryBooks.filter((b) => hashes.includes(b.hash));
+      const copied = await copyToKobo(app, libraryBooks, books).catch((e) => {
+        console.warn('[kobo] copy failed', e);
+        return undefined;
+      });
+      eventDispatcher.dispatch('toast', {
+        type: 'info',
+        timeout: 6000,
+        message:
+          copied === null
+            ? _('Plug in your Kobo to copy books to it.')
+            : copied === undefined
+              ? _('Could not copy the books to your Kobo.')
+              : _('Copied {{count}} books to your Kobo. Eject it to see them there.', {
+                  count: copied.length,
+                }),
+      });
+      if (copied?.length) {
+        updated = applyBookTagEdits(updated, copied, { add: [KOBO_LIST], remove: [] });
+      }
+    }
+    // Taking books off it deletes them from the Kobo, after the usual confirmation.
+    const remove = changes.remove.filter((l) => l !== KOBO_LIST);
+    if (remove.length < changes.remove.length) setKoboRemoval(hashes);
+    updated = applyBookTagEdits(updated, hashes, { add, remove });
+    setLibrary(updated);
+    await appService?.saveLibraryBooks(updated);
+    if (changes.created) {
+      await saveBookshelfDraft(
+        envConfig,
+        storedDefinitions,
+        withListShelf(storedDefinitions, changes.created),
+      );
+    }
   };
 
   const tagSelectedBooks = () => {
@@ -838,6 +977,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
         // the user's manual unticks. Honour each request once.
         if (!selectAllAppliedRef.current) {
           selectAllAppliedRef.current = true;
+          setSelectionList(null);
           setSelectedBooks(currentShelfBooks.map((book) => book.hash));
         }
         return;
@@ -850,6 +990,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       selectAllAppliedRef.current = false;
       setSelectedBooks([]);
       setShowSelectModeActions(false);
+      setSelectionList(undefined);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSelectMode, isSelectAll, isSelectNone, currentShelfBooks]);
@@ -1187,7 +1328,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                 selectedBookSet.has(item.id)
           }
           setLoading={setLoading}
-          toggleSelection={(id) => toggleSelection(id, 'books' in item ? item : undefined)}
+          toggleSelection={(id) => {
+            noteSelectionShelf(shelf);
+            toggleSelection(id, 'books' in item ? item : undefined);
+          }}
           handleGroupBooks={groupSelectedBooks}
           handleBookUpload={handleBookUpload}
           handleBookDownload={handleBookDownload}
@@ -1209,6 +1353,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       isSelectMode,
       selectedBookSet,
       toggleSelection,
+      noteSelectionShelf,
       groupSelectedBooks,
       handleBookUpload,
       handleBookDownload,
@@ -1255,188 +1400,267 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   ) : undefined;
 
   return (
-    <div
-      ref={autofocusRef}
-      tabIndex={-1}
-      role='main'
-      aria-label={_('Bookshelf')}
-      className='bookshelf flex min-h-0 grow flex-col focus:outline-hidden'
-    >
-      {!contentSearch?.query.trim() && queryTerm && (
-        <div className='flex shrink-0 justify-center px-4 pb-2'>
-          <button
-            type='button'
-            onClick={onSearchContents}
-            className={clsx(
-              'eink-bordered border-base-200 bg-base-100 hover:border-base-300 hover:bg-base-300/40',
-              'text-base-content/80 hover:text-base-content not-eink:transition-colors',
-              'flex h-9 items-center gap-2 rounded-lg border px-4 text-sm font-medium duration-150',
-              'focus-visible:ring-base-content/15 focus-visible:outline-hidden focus-visible:ring-2',
-            )}
-          >
-            <MdManageSearch aria-hidden='true' className='h-5 w-5' />
-            {_('Search in book contents')}
-          </button>
-        </div>
-      )}
-      {!visibleBooks.length ? (
-        <div className='flex min-h-0 flex-1 items-center-safe justify-center overflow-y-auto p-6'>
-          <LibraryEmptyState onImport={handleImportBooks} />
-        </div>
-      ) : contentSearch?.query.trim() && appService ? (
-        <LibrarySearchResults
-          appService={appService}
-          books={contentSearchBooks}
-          query={contentSearch.query.trim()}
-          config={contentSearch.config}
-          onSelectResult={openSearchResult}
-          onProgress={onSearchProgress}
-        />
-      ) : (
-        // The OverlayScrollbars root and the search results are siblings on
-        // purpose: OS decorates this subtree with its own DOM, and letting
-        // React swap children inside it caused NotFoundError crashes on
-        // WebKit when a search was cleared.
-        <div className='relative min-h-0 flex-1'>
-          <BookshelfDragDrop
-            sections={sections}
-            groupBy={globalGroupBy}
-            disabled={dragDisabled}
-            onDrop={handleBookshelfDrop}
-            parentGroupName={manualGroupName}
-          >
-            <BookshelfStream
-              scrollKey={searchParams?.toString() ?? ''}
-              pageNavigation={!!settings.globalViewSettings?.isEink}
-              hidePageButtons={settings.hideBookshelfPageButtons}
-              navigationBottomInset={
-                selectModeActionsHeight ||
-                (appService?.hasSafeAreaInset ? (safeAreaInsets?.bottom || 0) * 0.33 : 0)
-              }
-              pageDurations={pageDurations}
+    <EditionsContext.Provider value={editionGroups.editionsOf}>
+      <div
+        ref={autofocusRef}
+        tabIndex={-1}
+        role='main'
+        aria-label={_('Bookshelf')}
+        className='bookshelf flex min-h-0 grow flex-col focus:outline-hidden'
+      >
+        {!contentSearch?.query.trim() && queryTerm && (
+          <div className='flex shrink-0 justify-center px-4 pb-2'>
+            <button
+              type='button'
+              onClick={onSearchContents}
+              className={clsx(
+                'eink-bordered border-base-200 bg-base-100 hover:border-base-300 hover:bg-base-300/40',
+                'text-base-content/80 hover:text-base-content not-eink:transition-colors',
+                'flex h-9 items-center gap-2 rounded-lg border px-4 text-sm font-medium duration-150',
+                'focus-visible:ring-base-content/15 focus-visible:outline-hidden focus-visible:ring-2',
+              )}
+            >
+              <MdManageSearch aria-hidden='true' className='h-5 w-5' />
+              {_('Search in book contents')}
+            </button>
+          </div>
+        )}
+        {!visibleBooks.length ? (
+          <div className='flex min-h-0 flex-1 items-center-safe justify-center overflow-y-auto p-6'>
+            <LibraryEmptyState onImport={handleImportBooks} />
+          </div>
+        ) : contentSearch?.query.trim() && appService ? (
+          <LibrarySearchResults
+            appService={appService}
+            books={contentSearchBooks}
+            query={contentSearch.query.trim()}
+            config={contentSearch.config}
+            onSelectResult={openSearchResult}
+            onProgress={onSearchProgress}
+          />
+        ) : (
+          // The OverlayScrollbars root and the search results are siblings on
+          // purpose: OS decorates this subtree with its own DOM, and letting
+          // React swap children inside it caused NotFoundError crashes on
+          // WebKit when a search was cleared.
+          <div className='relative min-h-0 flex-1'>
+            <BookshelfDragDrop
               sections={sections}
-              autoColumns={settings.libraryAutoColumns}
-              fixedColumns={settings.libraryColumns}
-              footerHeight={footerHeight}
-              importAction={importAction}
-              importTile={importTile}
-              renderItem={renderBookshelfItem}
-              onScrollerRef={handleScrollerRef}
+              groupBy={globalGroupBy}
+              disabled={dragDisabled}
+              onDrop={handleBookshelfDrop}
+              parentGroupName={manualGroupName}
+            >
+              <BookshelfStream
+                scrollKey={searchParams?.toString() ?? ''}
+                pageNavigation={!!settings.globalViewSettings?.isEink}
+                hidePageButtons={settings.hideBookshelfPageButtons}
+                navigationBottomInset={
+                  selectModeActionsHeight ||
+                  (appService?.hasSafeAreaInset ? (safeAreaInsets?.bottom || 0) * 0.33 : 0)
+                }
+                pageDurations={pageDurations}
+                sections={sections}
+                onToggleShelf={queryTerm ? undefined : toggleShelf}
+                autoColumns={settings.libraryAutoColumns}
+                fixedColumns={settings.libraryColumns}
+                footerHeight={footerHeight}
+                importAction={importAction}
+                importTile={importTile}
+                renderItem={renderBookshelfItem}
+                onScrollerRef={handleScrollerRef}
+              />
+            </BookshelfDragDrop>
+          </div>
+        )}
+        {loading && (
+          <div className='fixed inset-0 z-50 flex items-center justify-center'>
+            <Spinner loading />
+          </div>
+        )}
+        {!showGroupingModal &&
+          !tagBookHashes &&
+          !listBookHashes &&
+          !koboRemoval &&
+          isSelectMode &&
+          showSelectModeActions && (
+            <SelectModeActions
+              selectedBooks={selectedBooks}
+              safeAreaBottom={safeAreaInsets?.bottom || 0}
+              onHeightChange={setSelectModeActionsHeight}
+              // Native send targets: iOS, Android, macOS — route through
+              // tauri-plugin-sharekit (UIActivityViewController /
+              // Intent.ACTION_SEND / NSSharingServicePicker). Linux has no
+              // system share sheet, Windows WebView2 share UI is disabled
+              // upstream (issue #4343 — deadlocks the main thread), and web
+              // browsers don't expose a real "send file to <app>" sheet, so
+              // the button is hidden on those platforms.
+              sendEnabled={
+                !!appService &&
+                (appService.isIOSApp || appService.isAndroidApp || appService.isMacOSApp)
+              }
+              sendNearbyEnabled={isTauriAppPlatform() && isLocalSendEnabled()}
+              onSendNearby={sendSelectedNearby}
+              canDownload={downloadableBooks.length + absOfflineBooks.length > 0}
+              onOpen={openSelectedBooks}
+              onGroup={groupSelectedBooks}
+              onTag={tagSelectedBooks}
+              onList={listSelectedBooks}
+              onDetails={openBookDetails}
+              onStatus={showStatusSelection}
+              onDownload={downloadSelectedBooks}
+              onSend={sendSelectedBook}
+              onPack={handlePackSelectedBooks}
+              onDelete={deleteSelectedBooks}
+              deleteLabel={
+                selectionList === KOBO_LIST
+                  ? _('Remove from Kobo')
+                  : selectionList
+                    ? _('Remove from list')
+                    : undefined
+              }
+              onCancel={() => handleSetSelectMode(false)}
             />
-          </BookshelfDragDrop>
-        </div>
-      )}
-      {loading && (
-        <div className='fixed inset-0 z-50 flex items-center justify-center'>
-          <Spinner loading />
-        </div>
-      )}
-      {!showGroupingModal && !tagBookHashes && isSelectMode && showSelectModeActions && (
-        <SelectModeActions
-          selectedBooks={selectedBooks}
-          safeAreaBottom={safeAreaInsets?.bottom || 0}
-          onHeightChange={setSelectModeActionsHeight}
-          // Native send targets: iOS, Android, macOS — route through
-          // tauri-plugin-sharekit (UIActivityViewController /
-          // Intent.ACTION_SEND / NSSharingServicePicker). Linux has no
-          // system share sheet, Windows WebView2 share UI is disabled
-          // upstream (issue #4343 — deadlocks the main thread), and web
-          // browsers don't expose a real "send file to <app>" sheet, so
-          // the button is hidden on those platforms.
-          sendEnabled={
-            !!appService &&
-            (appService.isIOSApp || appService.isAndroidApp || appService.isMacOSApp)
-          }
-          sendNearbyEnabled={isTauriAppPlatform() && isLocalSendEnabled()}
-          onSendNearby={sendSelectedNearby}
-          canDownload={downloadableBooks.length + absOfflineBooks.length > 0}
-          onOpen={openSelectedBooks}
-          onGroup={groupSelectedBooks}
-          onTag={tagSelectedBooks}
-          onDetails={openBookDetails}
-          onStatus={showStatusSelection}
-          onDownload={downloadSelectedBooks}
-          onSend={sendSelectedBook}
-          onPack={handlePackSelectedBooks}
-          onDelete={deleteSelectedBooks}
-          onCancel={() => handleSetSelectMode(false)}
+          )}
+        {showGroupingModal && selectedBooks.length > 0 && (
+          <ModalPortal>
+            <GroupingModal
+              libraryBooks={libraryBooks}
+              selectedBooks={selectedBooks}
+              parentGroupName={getGroupName(groupId) || ''}
+              renameGroupName={findSelectedManualGroup(selectedBooks, sortedBookshelfItems)?.name}
+              onCancel={() => {
+                setShowGroupingModal(false);
+                setShowSelectModeActions(true);
+              }}
+              onConfirm={() => {
+                setShowGroupingModal(false);
+                handleSetSelectMode(false);
+              }}
+            />
+          </ModalPortal>
+        )}
+        {koboRemoval && (
+          <ModalPortal>
+            <div className='modal modal-open' role='dialog'>
+              <div className='modal-box bg-base-100 max-w-sm rounded-2xl'>
+                <h3 className='text-base-content mb-2 font-serif text-lg font-semibold'>
+                  {_('Delete {{count}} books from your Kobo?', { count: koboRemoval.length })}
+                </h3>
+                <p className='text-neutral-content text-sm'>
+                  {_(
+                    'The files are deleted from the Kobo. The books stay in your Readest library, and adding them to On my Kobo again copies them back.',
+                  )}
+                </p>
+                <div className='modal-action'>
+                  <button
+                    type='button'
+                    className='btn btn-ghost btn-sm'
+                    onClick={() => {
+                      setKoboRemoval(null);
+                      setShowSelectModeActions(true);
+                    }}
+                  >
+                    {_('Cancel')}
+                  </button>
+                  <button
+                    type='button'
+                    className='btn btn-error btn-sm'
+                    onClick={async () => {
+                      const hashes = koboRemoval;
+                      setKoboRemoval(null);
+                      handleSetSelectMode(false);
+                      await removeFromKobo(hashes);
+                    }}
+                  >
+                    {_('Delete from Kobo')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </ModalPortal>
+        )}
+        {listBookHashes && (
+          <ModalPortal>
+            <ListNameModal
+              count={listBookHashes.length}
+              lists={listNames(storedDefinitions)}
+              onAll={listNames(storedDefinitions).filter((l) =>
+                listBookHashes.every((h) =>
+                  libraryBooks.find((b) => b.hash === h)?.tags?.includes(l),
+                ),
+              )}
+              onCancel={() => {
+                setListBookHashes(null);
+                setShowSelectModeActions(true);
+              }}
+              onConfirm={async (changes) => {
+                const hashes = listBookHashes;
+                setListBookHashes(null);
+                handleSetSelectMode(false);
+                await changeLists(changes, hashes);
+              }}
+            />
+          </ModalPortal>
+        )}
+        {tagBookHashes && (
+          <ModalPortal>
+            <TaggingModal
+              libraryBooks={libraryBooks}
+              bookHashes={tagBookHashes}
+              onCancel={() => {
+                setTagBookHashes(null);
+                setShowSelectModeActions(true);
+              }}
+              onConfirm={() => {
+                setTagBookHashes(null);
+                handleSetSelectMode(false);
+              }}
+            />
+          </ModalPortal>
+        )}
+        {showDeleteAlert && (
+          <div
+            className={clsx('delete-alert fixed bottom-0 left-0 right-0 z-50 flex justify-center')}
+            style={{
+              paddingBottom: `${(safeAreaInsets?.bottom || 0) + 16}px`,
+            }}
+          >
+            <DeleteConfirmAlert
+              title={_('Confirm Deletion')}
+              message={_('Are you sure to delete {{count}} selected book(s)?', {
+                count: getBooksToDelete().length,
+              })}
+              showPurgeToggle
+              deviceOnlyCount={getBooksToDelete().filter(canRemoveFromDeviceOnly).length}
+              onCancel={() => {
+                deletionRunRef.current++;
+                setShowDeleteAlert(false);
+                setShowSelectModeActions(true);
+              }}
+              onConfirm={confirmDelete}
+              onConfirmDeviceOnly={confirmDeleteLocalCopies}
+            />
+          </div>
+        )}
+        {showStatusAlert && (
+          <SetStatusAlert
+            selectedCount={getSelectedBooks().length}
+            safeAreaBottom={safeAreaInsets?.bottom || 0}
+            onCancel={() => {
+              setShowStatusAlert(false);
+              setShowSelectModeActions(true);
+            }}
+            onUpdateStatus={updateBooksStatus}
+          />
+        )}
+        <ShareBookDialog
+          isOpen={!!shareDialogBook}
+          book={shareDialogBook}
+          onClose={() => setShareDialogBook(null)}
         />
-      )}
-      {showGroupingModal && selectedBooks.length > 0 && (
-        <ModalPortal>
-          <GroupingModal
-            libraryBooks={libraryBooks}
-            selectedBooks={selectedBooks}
-            parentGroupName={getGroupName(groupId) || ''}
-            renameGroupName={findSelectedManualGroup(selectedBooks, sortedBookshelfItems)?.name}
-            onCancel={() => {
-              setShowGroupingModal(false);
-              setShowSelectModeActions(true);
-            }}
-            onConfirm={() => {
-              setShowGroupingModal(false);
-              handleSetSelectMode(false);
-            }}
-          />
-        </ModalPortal>
-      )}
-      {tagBookHashes && (
-        <ModalPortal>
-          <TaggingModal
-            libraryBooks={libraryBooks}
-            bookHashes={tagBookHashes}
-            onCancel={() => {
-              setTagBookHashes(null);
-              setShowSelectModeActions(true);
-            }}
-            onConfirm={() => {
-              setTagBookHashes(null);
-              handleSetSelectMode(false);
-            }}
-          />
-        </ModalPortal>
-      )}
-      {showDeleteAlert && (
-        <div
-          className={clsx('delete-alert fixed bottom-0 left-0 right-0 z-50 flex justify-center')}
-          style={{
-            paddingBottom: `${(safeAreaInsets?.bottom || 0) + 16}px`,
-          }}
-        >
-          <DeleteConfirmAlert
-            title={_('Confirm Deletion')}
-            message={_('Are you sure to delete {{count}} selected book(s)?', {
-              count: getBooksToDelete().length,
-            })}
-            showPurgeToggle
-            deviceOnlyCount={getBooksToDelete().filter(canRemoveFromDeviceOnly).length}
-            onCancel={() => {
-              deletionRunRef.current++;
-              setShowDeleteAlert(false);
-              setShowSelectModeActions(true);
-            }}
-            onConfirm={confirmDelete}
-            onConfirmDeviceOnly={confirmDeleteLocalCopies}
-          />
-        </div>
-      )}
-      {showStatusAlert && (
-        <SetStatusAlert
-          selectedCount={getSelectedBooks().length}
-          safeAreaBottom={safeAreaInsets?.bottom || 0}
-          onCancel={() => {
-            setShowStatusAlert(false);
-            setShowSelectModeActions(true);
-          }}
-          onUpdateStatus={updateBooksStatus}
-        />
-      )}
-      <ShareBookDialog
-        isOpen={!!shareDialogBook}
-        book={shareDialogBook}
-        onClose={() => setShareDialogBook(null)}
-      />
-    </div>
+      </div>
+    </EditionsContext.Provider>
   );
 };
 

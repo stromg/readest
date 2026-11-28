@@ -680,6 +680,11 @@ export interface SystemSettings {
 
   aiSettings: AISettings;
   /**
+   * Languages (Open Library ISO 639-2 codes, e.g. "eng", "swe") whose
+   * editions the book page lists under "Also by". Unset uses the default.
+   */
+  bookLanguages?: string[];
+  /**
    * Per-device id used as the deviceId portion of every HLC this device
    * mints. Lazy-generated on first sync init via uuidv4 (mirrors
    * kosync.deviceId). Independent from kosync — the two services have

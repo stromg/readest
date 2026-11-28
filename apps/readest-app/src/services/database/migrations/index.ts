@@ -105,6 +105,52 @@ const migrations: Record<SchemaType, MigrationEntry[]> = {
         );
       `,
     },
+    {
+      // Ratings you enter yourself (Goodreads, Amazon, ...) and texts written
+      // for a book (AI essay, review summary), which you can edit.
+      name: '2026112701_manual_ratings_and_texts',
+      sql: `
+        CREATE TABLE IF NOT EXISTS manual_ratings (
+          book_hash TEXT NOT NULL,
+          source TEXT NOT NULL,
+          rating REAL NOT NULL,
+          ratings_count INTEGER,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (book_hash, source)
+        );
+        CREATE TABLE IF NOT EXISTS book_texts (
+          book_hash TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          text TEXT NOT NULL,
+          model TEXT,
+          edited INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (book_hash, kind)
+        );
+      `,
+    },
+    {
+      name: '2026112801_book_categories',
+      sql: `
+        CREATE TABLE IF NOT EXISTS book_categories (
+          book_hash TEXT PRIMARY KEY,
+          categories TEXT NOT NULL,
+          model TEXT,
+          updated_at INTEGER NOT NULL
+        );
+      `,
+    },
+    {
+      // Author pages you write yourself: portrait, bio and book list.
+      name: '2026112802_author_pages',
+      sql: `
+        CREATE TABLE IF NOT EXISTS author_pages (
+          author_key TEXT PRIMARY KEY,
+          page TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+      `,
+    },
   ],
   'hardcover-sync': [
     {

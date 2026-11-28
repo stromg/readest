@@ -14,6 +14,7 @@ import {
   QUERY_GET_USER_ID,
   QUERY_SEARCH_BOOKS,
   QUERY_SEARCH_RATINGS,
+  QUERY_BOOK_DETAILS,
   QUERY_GET_EDITION,
   QUERY_GET_BOOKS,
   MUTATION_INSERT_USER_BOOK,
@@ -532,6 +533,15 @@ export class HardcoverClient {
       { search: { results: { hits?: Array<{ document: Record<string, unknown> }> } } }
     >(QUERY_SEARCH_RATINGS, { query: trimmed });
     return (data.search.results.hits ?? []).map((h) => h.document);
+  }
+
+  /** A book's description, genres, the lists it is on and its most-liked reviews, raw. */
+  async getBookDetails(bookId: number): Promise<Record<string, unknown> | null> {
+    const data = await this.request<
+      { id: number },
+      { books_by_pk: Record<string, unknown> | null }
+    >(QUERY_BOOK_DETAILS, { id: bookId });
+    return data.books_by_pk;
   }
 
   /** Search Hardcover for the "Link Book" picker; results keep the search rank. */

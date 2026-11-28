@@ -28,10 +28,13 @@ import { isCJKEnv } from '@/utils/misc';
 import {
   BoxedList,
   NavigationRow,
+  SettingsInput,
   SettingsRow,
   SettingsSelect,
   SettingsSwitchRow,
 } from './primitives';
+import { saveSysSettings } from '@/helpers/settings';
+import { DEFAULT_BOOK_LANGUAGES, parseLanguageCodes } from '@/services/enrichment/openlibrary';
 import CustomDictionaries from './CustomDictionaries';
 import CustomTranslators from './CustomTranslators';
 import WordLensPanel from './WordLensPanel';
@@ -426,6 +429,22 @@ const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset 
             onChange={handleSelectUILang}
             ariaLabel={_('Language')}
             options={getLangOptions(TRANSLATED_LANGS)}
+          />
+        </SettingsRow>
+      </BoxedList>
+
+      <BoxedList title={_('Book pages')} data-setting-id='settings.language.bookLanguages'>
+        <SettingsRow
+          label={_('Book languages')}
+          description={_('Language codes for "Also by" on book pages, e.g. eng, swe, ger')}
+        >
+          <SettingsInput
+            defaultValue={(settings.bookLanguages ?? DEFAULT_BOOK_LANGUAGES).join(', ')}
+            aria-label={_('Book languages')}
+            onBlur={(e) => {
+              const codes = parseLanguageCodes(e.target.value);
+              void saveSysSettings(envConfig, 'bookLanguages', codes.length ? codes : undefined);
+            }}
           />
         </SettingsRow>
       </BoxedList>

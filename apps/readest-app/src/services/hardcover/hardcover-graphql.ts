@@ -26,6 +26,26 @@ query SearchRatings($query: String!) {
 }
 `;
 
+export const QUERY_BOOK_DETAILS = `
+query BookDetails($id: Int!) {
+  books_by_pk(id: $id) {
+    title
+    slug
+    description
+    cached_tags
+    list_books(limit: 8, order_by: { list: { likes_count: desc } }) {
+      list { name slug books_count likes_count user { username } }
+    }
+    user_books(where: { has_review: { _eq: true } }, limit: 8, order_by: { likes_count: desc }) {
+      rating
+      review_raw
+      likes_count
+      user { username }
+    }
+  }
+}
+`;
+
 export const QUERY_GET_EDITION = `
 query GetEdition($isbn: [String!]!, $user_id: Int!) {
   editions(

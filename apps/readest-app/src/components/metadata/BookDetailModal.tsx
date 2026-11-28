@@ -38,6 +38,8 @@ interface BookDetailModalProps {
   handleBookOfflineDownload?: (book: Book) => void;
   offlinePremiumLabel?: string;
   onMetadataValueClick?: (type: 'tag' | 'subject', value: string) => void;
+  // fork: open straight in the editor (the book page's Change cover).
+  startInEditMode?: boolean;
 }
 
 // Purge is no longer a standalone menu action — it is an opt-in toggle on the
@@ -65,6 +67,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   handleBookOfflineDownload,
   offlinePremiumLabel,
   onMetadataValueClick,
+  startInEditMode = false,
 }) => {
   const _ = useTranslation();
   const { envConfig, appService } = useEnv();
@@ -72,7 +75,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   const { safeAreaInsets } = useThemeStore();
   const [activeDeleteAction, setActiveDeleteAction] = useState<DeleteMenuAction | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [editMode, setEditMode] = useState(false);
+  const [editMode, setEditMode] = useState(startInEditMode);
   const [bookMeta, setBookMeta] = useState<BookMetadata | null>(null);
   const [bookTags, setBookTags] = useState<string[]>(book.tags ?? []);
   const [fileSize, setFileSize] = useState<number | null>(null);

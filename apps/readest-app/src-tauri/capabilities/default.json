@@ -71,6 +71,12 @@
           "path": "$TEMP/**/*"
         },
         {
+          "path": "/Volumes/KOBOeReader"
+        },
+        {
+          "path": "/Volumes/KOBOeReader/**/*"
+        },
+        {
           "path": "$APPCACHE"
         },
         {
@@ -159,6 +165,16 @@
       "allow": [
         {
           "url": "alipays:*"
+        }
+      ]
+    },
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [
+        {
+          "name": "eject-kobo",
+          "cmd": "diskutil",
+          "args": ["eject", "/Volumes/KOBOeReader"]
         }
       ]
     },

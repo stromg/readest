@@ -199,10 +199,13 @@ export function selectNewImportableFiles(
  * hidden can still be imported.
  */
 export function isInHiddenDir(relativePath: string): boolean {
-  return relativePath
-    .split(/[\\/]/)
-    .slice(0, -1)
-    .some((dir) => dir.startsWith('.'));
+  return (
+    relativePath
+      .split(/[\\/]/)
+      .slice(0, -1)
+      // `_deleted` holds files deleted from the book page (moved, not erased).
+      .some((dir) => dir.startsWith('.') || dir === '_deleted')
+  );
 }
 
 /**

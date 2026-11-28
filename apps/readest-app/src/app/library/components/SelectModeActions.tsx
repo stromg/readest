@@ -12,7 +12,7 @@ import {
   MdOutlineArchive,
 } from 'react-icons/md';
 import { IoShareSocialOutline } from 'react-icons/io5';
-import { LuFolderPlus } from 'react-icons/lu';
+import { LuFolderPlus, LuListPlus } from 'react-icons/lu';
 import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 import { useTranslation } from '@/hooks/useTranslation';
 import { isMd5 } from '@/utils/md5';
@@ -32,6 +32,8 @@ interface SelectModeActionsProps {
   onOpen: () => void;
   onGroup: () => void;
   onTag: () => void;
+  /** Save the selection as a reading list. */
+  onList?: () => void;
   onDetails: () => void;
   onStatus: () => void;
   // Queues every cloud-only book in the selection, groups included (#5244).
@@ -48,6 +50,8 @@ interface SelectModeActionsProps {
   onSendNearby?: () => void;
   onPack?: () => void;
   onDelete: () => void;
+  /** Replaces "Delete", e.g. when it only removes books from a list. */
+  deleteLabel?: string;
   onCancel: () => void;
   // Reports the popup's rendered height (including its safe-area padding) so the
   // shelf can reserve matching trailing space and keep the last book from being
@@ -63,6 +67,7 @@ const SelectModeActions: React.FC<SelectModeActionsProps> = ({
   onOpen,
   onGroup,
   onTag,
+  onList,
   onDetails,
   onStatus,
   onDownload,
@@ -71,6 +76,7 @@ const SelectModeActions: React.FC<SelectModeActionsProps> = ({
   onSendNearby,
   onPack,
   onDelete,
+  deleteLabel,
   onCancel,
   onHeightChange,
 }) => {
@@ -80,7 +86,11 @@ const SelectModeActions: React.FC<SelectModeActionsProps> = ({
   const hasValidBooks = selectedBooks.every((id) => isMd5(id));
   const hasSingleSelection = selectedBooks.length === 1;
   const rootRef = useRef<HTMLDivElement | null>(null);
-  useKeyDownActions({ onCancel, elementRef: rootRef });
+  useKeyDownActions({
+    onCancel,
+    onConfirm: () => hasSelection && onList?.(),
+    elementRef: rootRef,
+  });
 
   useEffect(() => {
     if (!onHeightChange) return;
@@ -147,6 +157,19 @@ const SelectModeActions: React.FC<SelectModeActionsProps> = ({
           <MdLabelOutline />
           <div>{_('Tag')}</div>
         </button>
+        {onList && (
+          <button
+            onClick={onList}
+            disabled={!hasSelection}
+            className={clsx(
+              'flex flex-col items-center justify-center gap-1',
+              !hasSelection && 'btn-disabled opacity-50',
+            )}
+          >
+            <LuListPlus />
+            <div>{_('List')}</div>
+          </button>
+        )}
         <button
           onClick={onStatus}
           className={clsx(
@@ -221,7 +244,7 @@ const SelectModeActions: React.FC<SelectModeActionsProps> = ({
           )}
         >
           <MdDelete className='text-red-500' />
-          <div className='text-red-500'>{_('Delete')}</div>
+          <div className='text-red-500'>{deleteLabel ?? _('Delete')}</div>
         </button>
         <button onClick={onCancel} className='flex flex-col items-center justify-center gap-1'>
           <MdOutlineCancel />

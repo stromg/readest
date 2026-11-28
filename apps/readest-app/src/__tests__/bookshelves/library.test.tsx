@@ -1193,7 +1193,10 @@ describe('library bookshelf integration', () => {
         }),
       );
       for (const id of [custom.id, 'default', 'recent']) {
-        expect(screen.getByTestId(id).getAttribute('data-layout')).toBe(mode);
+        // fork: the Library shelf (default) is always a grid.
+        expect(screen.getByTestId(id).getAttribute('data-layout')).toBe(
+          id === 'default' ? 'grid' : mode,
+        );
         expect(screen.getByTestId(id).querySelectorAll('button')).toHaveLength(20);
       }
       expect(screen.getByTestId(carousel.id).getAttribute('data-layout')).toBe('carousel');
@@ -1221,7 +1224,8 @@ describe('library bookshelf integration', () => {
         screen.getByTestId(id).querySelector('button')?.getAttribute('data-cover-only');
       expect(coverOnly(carousel.id)).toBe('true');
       expect(coverOnly(plain.id)).toBe('false');
-      expect(coverOnly('default')).toBe(String(mode === 'grid'));
+      // fork: the Library shelf stays a grid, so Cover only always applies there.
+      expect(coverOnly('default')).toBe('true');
     }
   });
   it('uses the global search layout even when Default remains a carousel', () => {

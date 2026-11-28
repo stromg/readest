@@ -15,6 +15,13 @@ import {
   loadRating,
   rateLibrary,
 } from '@/services/enrichment/ratings';
+import {
+  deleteManualRating,
+  importManualRatings,
+  loadManualRatings,
+  saveManualRating,
+} from '@/services/enrichment/manualRatings';
+import { exportTexts, importTexts, loadTexts, saveText } from '@/services/enrichment/texts';
 
 /** An AppService whose openDatabase hands out one shared, migrated in-memory db. */
 const fakeAppService = async () => {
@@ -100,5 +107,71 @@ describe('enrichment db access', () => {
     } as unknown as AppService;
     await Promise.all([loadRating(app, 'a'), loadRating(app, 'b'), exportRatings(app)]);
     expect(maxOpen).toBe(1);
+  });
+});
+
+describe('manual ratings and texts', () => {
+  it('saves, edits, deletes and restores your own ratings', async () => {
+    const app = await fakeAppService();
+    await saveManualRating(app, {
+      bookHash: 'b',
+      source: 'goodreads',
+      rating: 4.1,
+      ratingsCount: 900,
+      updatedAt: 1,
+    });
+    await saveManualRating(app, {
+      bookHash: 'b',
+      source: 'goodreads',
+      rating: 4.3,
+      ratingsCount: null,
+      updatedAt: 2,
+    });
+    await saveManualRating(app, {
+      bookHash: 'b',
+      source: 'amazon',
+      rating: 4.6,
+      ratingsCount: null,
+      updatedAt: 3,
+    });
+    expect((await loadManualRatings(app, 'b')).map((r) => [r.source, r.rating])).toEqual([
+      ['amazon', 4.6],
+      ['goodreads', 4.3],
+    ]);
+    await deleteManualRating(app, 'b', 'amazon');
+    await importManualRatings(app, [
+      { bookHash: 'b', source: 'goodreads', rating: 1, ratingsCount: null, updatedAt: 0 },
+    ]);
+    expect((await loadManualRatings(app, 'b')).map((r) => [r.source, r.rating])).toEqual([
+      ['goodreads', 4.3],
+    ]);
+  });
+
+  it('stores texts per kind and keeps the newer one on restore', async () => {
+    const app = await fakeAppService();
+    await saveText(app, {
+      bookHash: 'b',
+      kind: 'essay',
+      text: 'AI text',
+      model: 'gemma',
+      edited: false,
+      updatedAt: 5,
+    });
+    await saveText(app, {
+      bookHash: 'b',
+      kind: 'essay',
+      text: 'My text',
+      model: 'gemma',
+      edited: true,
+      updatedAt: 6,
+    });
+    await importTexts(app, [
+      { bookHash: 'b', kind: 'essay', text: 'old', model: null, edited: false, updatedAt: 1 },
+    ]);
+    const t = await loadTexts(app, 'b');
+    expect(t.essay?.text).toBe('My text');
+    expect(t.essay?.edited).toBe(true);
+    expect(t.reviews).toBeUndefined();
+    expect((await exportTexts(app)).length).toBe(1);
   });
 });

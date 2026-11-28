@@ -9,6 +9,9 @@ import { Menu, MenuItem } from '@tauri-apps/api/menu';
 import { LogicalPosition } from '@tauri-apps/api/dpi';
 import { invoke } from '@tauri-apps/api/core';
 import { eventDispatcher } from '@/utils/event';
+import { MdOutlineTabletAndroid } from 'react-icons/md';
+import { KOBO_LIST } from '@/services/enrichment/kobo';
+import { useKoboStore } from '@/store/koboStore';
 import { openExternalUrl } from '@/utils/open';
 import { getBookGoodreadsQuery, getGoodreadsSearchUrl } from '@/utils/goodreads';
 import { getOSPlatform } from '@/utils/misc';
@@ -28,6 +31,49 @@ import BookItem from './BookItem';
 import GroupItem from './GroupItem';
 import BookContextMenuPopup, { type BookContextMenuItem } from './BookContextMenuPopup';
 import { useOpenBook } from '../hooks/useOpenBook';
+import { useBookEditions } from './bookpage/EditionsContext';
+
+/**
+ * Under a card: "EPUB · PDF" when the book has more than one file, and a
+ * Kobo mark when it is on the Kobo.
+ */
+const FormatBadges: React.FC<{ book: Book }> = ({ book }) => {
+  const _ = useTranslation();
+  const editions = useBookEditions(book.hash);
+  const files = editions.length ? editions : [book];
+  const formats = files.map((b) => String(b.format).toUpperCase());
+  // The file that is on the Kobo, of all this book's files.
+  const onKobo = files.find((b) => b.tags?.includes(KOBO_LIST));
+  // Green, like the header's Kobo chip, only while the Kobo is plugged in.
+  const koboConnected = useKoboStore((s) => s.connected);
+  if (formats.length < 2 && !onKobo) return null;
+  return (
+    <div className='mt-1 flex flex-wrap gap-1'>
+      {onKobo && (
+        <span
+          title={_('On your Kobo')}
+          className={clsx(
+            'eink-bordered flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold',
+            koboConnected
+              ? 'bg-green-600/15 text-green-700 dark:text-green-400'
+              : 'bg-base-200 text-base-content/70',
+          )}
+        >
+          <MdOutlineTabletAndroid aria-hidden='true' className='h-3 w-3' />
+          Kobo · {String(onKobo.format).toUpperCase()}
+        </span>
+      )}
+      {(formats.length < 2 ? [] : formats).map((f, i) => (
+        <span
+          key={`${f}-${i}`}
+          className='eink-bordered bg-base-200 text-base-content/70 rounded px-1.5 py-0.5 text-[10px] font-semibold'
+        >
+          {f}
+        </span>
+      ))}
+    </div>
+  );
+};
 
 // A native popup blocks Tauri's main thread until the menu is dismissed and
 // holds the webview's resources table lock for that whole time, while
@@ -533,22 +579,25 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
       >
         <div className='flex h-full flex-col justify-end'>
           {'format' in item ? (
-            <BookItem
-              mode={mode}
-              book={item}
-              coverFit={coverFit}
-              skeuomorphicCovers={skeuomorphicCovers}
-              coverOnly={coverOnly}
-              isSelectMode={isSelectMode}
-              bookSelected={itemSelected}
-              transferProgress={transferProgress}
-              handleBookUpload={handleBookUpload}
-              handleBookDownload={handleBookDownload}
-              showBookDetailsModal={showBookDetailsModal}
-              showTimeRemaining={showTimeRemaining}
-              seriesIndex={seriesIndex}
-              pageCount={pageCount}
-            />
+            <>
+              <BookItem
+                mode={mode}
+                book={item}
+                coverFit={coverFit}
+                skeuomorphicCovers={skeuomorphicCovers}
+                coverOnly={coverOnly}
+                isSelectMode={isSelectMode}
+                bookSelected={itemSelected}
+                transferProgress={transferProgress}
+                handleBookUpload={handleBookUpload}
+                handleBookDownload={handleBookDownload}
+                showBookDetailsModal={showBookDetailsModal}
+                showTimeRemaining={showTimeRemaining}
+                seriesIndex={seriesIndex}
+                pageCount={pageCount}
+              />
+              {!coverOnly && <FormatBadges book={item} />}
+            </>
           ) : (
             <GroupItem
               mode={mode}

@@ -18,8 +18,10 @@ import {
   importApiCache,
   importRatings,
 } from '@/services/enrichment/ratings';
+import { exportManualRatings, importManualRatings } from '@/services/enrichment/manualRatings';
+import { exportTexts, importTexts } from '@/services/enrichment/texts';
 
-/** Ratings and stored service responses (enrichment.db). */
+/** Ratings, your own ratings, written texts and stored service responses (enrichment.db). */
 const ENRICHMENT_BACKUP_FILENAME = 'enrichment.json';
 import {
   VOCABULARY_FILENAME,
@@ -403,10 +405,12 @@ async function collectBackupEntries(
   try {
     const ratings = await exportRatings(appService);
     const apiCache = await exportApiCache(appService);
-    if (ratings.length || apiCache.length) {
+    const manualRatings = await exportManualRatings(appService);
+    const bookTexts = await exportTexts(appService);
+    if (ratings.length || apiCache.length || manualRatings.length || bookTexts.length) {
       texts.push({
         name: ENRICHMENT_BACKUP_FILENAME,
-        content: JSON.stringify({ ratings, apiCache }),
+        content: JSON.stringify({ ratings, apiCache, manualRatings, texts: bookTexts }),
       });
     }
   } catch (error) {
@@ -856,9 +860,16 @@ export async function restoreFromBackupZip(
   if (enrichmentEntry) {
     try {
       const data = await enrichmentEntry.getData!(new Uint8ArrayWriter());
-      const { ratings = [], apiCache = [] } = JSON.parse(new TextDecoder().decode(data));
+      const {
+        ratings = [],
+        apiCache = [],
+        manualRatings = [],
+        texts: bookTexts = [],
+      } = JSON.parse(new TextDecoder().decode(data));
       await importApiCache(appService, apiCache);
       await importRatings(appService, ratings);
+      await importManualRatings(appService, manualRatings);
+      await importTexts(appService, bookTexts);
     } catch (error) {
       console.warn('Failed to restore enrichment from backup:', error);
     }

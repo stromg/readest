@@ -739,6 +739,22 @@ const AIPanel: React.FC = () => {
               )}
             </span>
           </div>
+
+          {/* fork: backup model for book pages (author bios the main model does not know). */}
+          <div className='flex flex-col gap-2 pe-4 py-3'>
+            <SettingLabel>{_('Backup model')}</SettingLabel>
+            <input
+              type='text'
+              className='input input-sm w-full'
+              defaultValue={aiSettings.backupModel ?? ''}
+              onBlur={(e) => saveAiSetting('backupModel', e.target.value.trim() || undefined)}
+              placeholder='anthropic/claude-sonnet-5.5'
+              disabled={!enabled}
+            />
+            <span className='text-base-content/60 text-xs'>
+              {_("Optional. Used when the main model isn't enough, e.g. for little-known authors.")}
+            </span>
+          </div>
         </BoxedList>
       )}
 

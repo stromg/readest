@@ -107,7 +107,10 @@ import { VocabularyDialog } from '@/components/vocabulary/VocabularyDialog';
 import { KeyboardShortcutsHelp } from '@/components/KeyboardShortcutsHelp';
 import LocalSendManager from '@/components/localsend/LocalSendManager';
 import { BookDetailModal } from '@/components/metadata';
+import AuthorsDialog from './components/AuthorsDialog';
+import TitleFixesDialog from './components/TitleFixesDialog';
 import BookPage from './components/BookPage';
+import { moveBookFileToTrash } from '@/services/enrichment/trash';
 import { UpdaterWindow } from '@/components/UpdaterWindow';
 import { CatalogDialog } from './components/OPDSDialog';
 import { FeedsView } from './components/feeds/FeedsView';
@@ -121,7 +124,16 @@ import { useDragDropImport } from './hooks/useDragDropImport';
 import { useTransferQueue } from '@/hooks/useTransferQueue';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { Toast } from '@/components/Toast';
-import { createBookGroups, findGroupById, getBreadcrumbs } from './utils/libraryUtils';
+import {
+  applyBookTagEdits,
+  createBookGroups,
+  findGroupById,
+  getBreadcrumbs,
+} from './utils/libraryUtils';
+import { KOBO_LIST, matchKoboBooks, readKoboBooks } from '@/services/enrichment/kobo';
+import { listNames, withListShelf } from '@/services/enrichment/lists';
+import { readBookshelves } from '@/services/bookshelves/state';
+import { saveBookshelfDraft } from '@/services/bookshelves/persistence';
 import Spinner from '@/components/Spinner';
 import LibraryHeader from './components/LibraryHeader';
 import Bookshelf from './components/Bookshelf';
@@ -310,6 +322,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const librarySearchTargetRef = useRef(librarySearchTarget);
   const librarySearchConfigRef = useRef(librarySearchConfig);
   const [showDetailsBook, setShowDetailsBook] = useState<Book | null>(null);
+  const [detailsInEditMode, setDetailsInEditMode] = useState(false);
   const [pageBook, setPageBook] = useState<Book | null>(null);
   const [failedImportsModal, setFailedImportsModal] = useState<FailedImport[] | null>(null);
   // "Import from folder" dialog state. Held as a small object rather
@@ -573,6 +586,53 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // "On my Kobo": read the plugged-in Kobo's books (never writing to it), import
+  // those Readest doesn't have, and keep the list's tag on exactly those books.
+  const handleSyncKobo = useCallback(async () => {
+    const app = await envConfig.getAppService();
+    const toast = (message: string) =>
+      eventDispatcher.dispatch('toast', { type: 'info', message, timeout: 8000 });
+    const kobo = await readKoboBooks(app);
+    if (!kobo) return toast(_('No Kobo connected. Plug it in by USB and try again.'));
+    const { matched, unmatched } = matchKoboBooks(kobo, useLibraryStore.getState().library);
+    if (unmatched.length) {
+      // New books go to the folder most of the library lives in.
+      const counts = new Map<string, number>();
+      for (const b of useLibraryStore.getState().library) {
+        if (!b.deletedAt) counts.set(b.groupId ?? '', (counts.get(b.groupId ?? '') ?? 0) + 1);
+      }
+      const groupId = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+      await importBooks(
+        unmatched.map((k) => ({ path: k.path })),
+        groupId,
+        { silent: true },
+      );
+    }
+    const library = useLibraryStore.getState().library;
+    const live = new Set(library.filter((b) => !b.deletedAt).map((b) => b.hash));
+    const onKobo = [...matched.values(), ...unmatched.map((k) => k.hash)].filter((h) =>
+      live.has(h),
+    );
+    let updated = applyBookTagEdits(library, onKobo, { add: [KOBO_LIST], remove: [] });
+    const gone = updated
+      .filter((b) => b.tags?.includes(KOBO_LIST) && !onKobo.includes(b.hash))
+      .map((b) => b.hash);
+    if (gone.length) updated = applyBookTagEdits(updated, gone, { add: [], remove: [KOBO_LIST] });
+    setLibrary(updated);
+    await app.saveLibraryBooks(updated);
+    const shelves = readBookshelves(useSettingsStore.getState().settings);
+    if (!listNames(shelves).includes(KOBO_LIST)) {
+      await saveBookshelfDraft(envConfig, shelves, withListShelf(shelves, KOBO_LIST));
+    }
+    toast(
+      _('On my Kobo: {{count}} books, {{imported}} newly imported', {
+        count: onKobo.length,
+        imported: unmatched.filter((k) => live.has(k.hash)).length,
+      }),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleImportBookDirectory = useCallback(async (event: CustomEvent) => {
     const dirPath: string | undefined = event.detail?.path;
     if (!dirPath) return;
@@ -589,11 +649,13 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   useEffect(() => {
     eventDispatcher.on('import-book-files', handleImportBookFiles);
     eventDispatcher.on('import-book-directory', handleImportBookDirectory);
+    eventDispatcher.on('sync-kobo', handleSyncKobo);
     return () => {
+      eventDispatcher.off('sync-kobo', handleSyncKobo);
       eventDispatcher.off('import-book-files', handleImportBookFiles);
       eventDispatcher.off('import-book-directory', handleImportBookDirectory);
     };
-  }, [handleImportBookFiles, handleImportBookDirectory]);
+  }, [handleImportBookFiles, handleImportBookDirectory, handleSyncKobo]);
 
   useEffect(() => {
     if (!libraryBooks.some((book) => !book.deletedAt)) {
@@ -2196,19 +2258,43 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         />
       )}
       <NowPlayingBar isSelectMode={isSelectMode} />
+      <AuthorsDialog />
+      <TitleFixesDialog />
       {pageBook && (
         <BookPage
-          book={pageBook}
+          // The library's copy, so an edited cover or title shows here at once.
+          book={libraryBooks.find((b) => b.hash === pageBook.hash) ?? pageBook}
+          onEditDetails={(b) => {
+            setDetailsInEditMode(true);
+            setShowDetailsBook(b);
+          }}
           onClose={() => setPageBook(null)}
           setLoading={setLoading}
           handleBookDownload={handleBookDownload}
+          onDelete={async (book) => {
+            try {
+              if (appService) await moveBookFileToTrash(appService, book);
+            } catch (e) {
+              eventDispatcher.dispatch('toast', {
+                type: 'error',
+                message: _('Could not move the file: {{error}}', { error: String(e) }),
+              });
+              return;
+            }
+            await handleBookDelete('both')(book);
+            setPageBook(null);
+          }}
         />
       )}
       {showDetailsBook && (
         <BookDetailModal
           isOpen={!!showDetailsBook}
           book={showDetailsBook}
-          onClose={() => setShowDetailsBook(null)}
+          startInEditMode={detailsInEditMode}
+          onClose={() => {
+            setShowDetailsBook(null);
+            setDetailsInEditMode(false);
+          }}
           handleBookUpload={handleBookUpload}
           handleBookDownload={handleBookDownload}
           handleBookDelete={handleBookDelete('both')}

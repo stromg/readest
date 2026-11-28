@@ -17,7 +17,7 @@ import {
   type StateSnapshot,
   type VirtuosoHandle,
 } from 'react-virtuoso';
-import { MdChevronLeft, MdChevronRight } from 'react-icons/md';
+import { MdChevronLeft, MdChevronRight, MdExpandMore } from 'react-icons/md';
 import type { Book, BooksGroup } from '@/types/book';
 import type { BookshelfDefinition } from '@/types/bookshelf';
 import { bookshelfName } from '@/services/bookshelves/definitions';
@@ -28,6 +28,10 @@ export interface ShelfSection {
   definition: BookshelfDefinition;
   items: (Book | BooksGroup)[];
   hideHeading?: boolean;
+  /** fork: a carousel shelf whose heading switches it to a full grid. */
+  expandable?: boolean;
+  /** fork: shown as a full grid instead of one row. */
+  expanded?: boolean;
 }
 interface StreamProps {
   sections: ShelfSection[];
@@ -50,6 +54,8 @@ interface StreamProps {
   navigationBottomInset?: number;
   /** Identifies the shelf view; its scroll state survives remounts (open a book, come back). */
   scrollKey?: string;
+  /** fork: switch a carousel shelf between one row and a full grid. */
+  onToggleShelf?: (id: string) => void;
 }
 // Module-scoped so the position outlives the library page while the reader is open.
 // Virtuoso's measured sizes are per row index, so a snapshot is kept with the
@@ -305,6 +311,7 @@ export default function BookshelfStream({
   hidePageButtons = false,
   navigationBottomInset = 0,
   scrollKey,
+  onToggleShelf,
 }: StreamProps) {
   const _ = useTranslation();
   const root = useRef<HTMLDivElement>(null);
@@ -415,7 +422,25 @@ export default function BookshelfStream({
                     data-shelf-id={definition.id}
                     className='transform-wrapper px-4 pb-1 pt-2 text-sm font-semibold sm:px-6 sm:pt-4'
                   >
-                    {name}
+                    {onToggleShelf && row.section.expandable ? (
+                      <button
+                        type='button'
+                        className='flex items-center gap-1'
+                        aria-expanded={!!row.section.expanded}
+                        onClick={() => onToggleShelf(definition.id)}
+                      >
+                        <MdExpandMore
+                          aria-hidden='true'
+                          className={clsx(
+                            'h-5 w-5 transition-transform',
+                            !row.section.expanded && '-rotate-90 rtl:rotate-90',
+                          )}
+                        />
+                        {name}
+                      </button>
+                    ) : (
+                      name
+                    )}
                   </h2>
                 );
               if (row.type === 'empty')

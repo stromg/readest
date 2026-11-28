@@ -32,6 +32,11 @@ export interface AISettings {
   openrouterApiKey?: string;
   openrouterBaseUrl?: string;
   openrouterModel?: string;
+  /**
+   * fork: a second model, same provider, asked when the main model does not
+   * know an author it has no source text for. Unset: no second try.
+   */
+  backupModel?: string;
   openrouterEmbeddingModel?: string;
 
   spoilerProtection: boolean;
