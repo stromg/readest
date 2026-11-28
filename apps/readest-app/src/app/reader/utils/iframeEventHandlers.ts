@@ -493,6 +493,32 @@ const isFixedLayoutScrollingY = (event: WheelEvent) => {
   return hasScrollRoomY(host, event.deltaY) || moved;
 };
 
+// fork: upstream-candidate: pinch-to-zoom on a Mac trackpad. WebKit reports
+// a pinch as gesture events, not as the ctrl+wheel other platforms send.
+const gestureScales = new WeakMap<EventTarget, number>();
+// Zoom steps per 10% of pinch: a normal pinch goes from 100% to about 200%.
+const PINCH_STEPS = 3;
+type PinchEvent = Event & { scale: number };
+
+export const handleGestureStart = (event: Event) => {
+  event.preventDefault();
+  if (event.currentTarget) gestureScales.set(event.currentTarget, 1);
+};
+
+export const handleGestureChange = (event: Event) => {
+  event.preventDefault();
+  const target = event.currentTarget;
+  if (!target) return;
+  const scale = (event as PinchEvent).scale;
+  const delta = scale - (gestureScales.get(target) ?? 1);
+  gestureScales.set(target, scale);
+  if (delta) {
+    eventDispatcher.dispatch(delta > 0 ? 'zoom-in' : 'zoom-out', {
+      factor: Math.abs(delta) * 10 * PINCH_STEPS,
+    });
+  }
+};
+
 export const handleWheel = (bookKey: string, event: WheelEvent) => {
   window.postMessage(
     {

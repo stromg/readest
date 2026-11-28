@@ -88,6 +88,8 @@ import {
   handleClick,
   handleClickCapture,
   handleWheel,
+  handleGestureStart,
+  handleGestureChange,
   handleTouchStart,
   handleTouchMove,
   handleTouchEnd,
@@ -773,6 +775,10 @@ const FoliateViewer: React.FC<{
           ),
         );
         detail.doc.addEventListener('wheel', handleWheel.bind(null, bookKey));
+        if (bookData?.isFixedLayout) {
+          detail.doc.addEventListener('gesturestart', handleGestureStart);
+          detail.doc.addEventListener('gesturechange', handleGestureChange);
+        }
         detail.doc.addEventListener('touchstart', handleTouchStart.bind(null, bookKey));
         detail.doc.addEventListener('touchmove', handleTouchMove.bind(null, bookKey), {
           passive: false,
