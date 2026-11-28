@@ -62,3 +62,33 @@ apps/readest.koplugin/native/localsend-bin/target/
 
 # scripts/tauri.mjs parks the wry Cargo.lock here during a Linux CEF build
 /Cargo.lock.wry
+
+# fork: never commit personal books, libraries or databases. Readest keeps its
+# own test books under the fixture folders below, which stay allowed.
+*.epub
+*.kepub
+*.pdf
+*.mobi
+*.azw
+*.azw3
+*.cbz
+*.cbr
+*.fb2
+*.fbz
+*.djvu
+*.txt.zip
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+library.json
+library.json.*
+enrichment.db*
+author-pages/
+_deleted/
+_removed-*/
+!apps/readest-app/src/__tests__/fixtures/**
+!apps/readest-app/e2e/fixtures/**
