@@ -441,45 +441,28 @@ const BookPage: React.FC<BookPageProps> = ({
 
         <div className='mt-10'>
           <Section label={_('What readers say')}>
-            {/* fork: readers (Hardcover) and critics (Wikipedia's reception), with sources. */}
-            {details?.reviews.length ||
-            (texts.reviews && texts.reviews.text !== 'NONE') ||
-            enrich.aiReady ? (
+            {/* fork: Hardcover readers' quotes and reviews you add yourself; no AI summary. */}
+            {details?.reviews.length ? (
               <>
-                <TextBlock
-                  text={texts.reviews?.text === 'NONE' ? undefined : texts.reviews}
-                  busy={busy === 'reviews'}
-                  canWrite={enrich.aiReady}
-                  writeLabel={_('Summarize readers and critics with AI')}
-                  onWrite={() => enrich.generate('reviews', material)}
-                  onSave={(t) => enrich.editText('reviews', t)}
-                />
-                {texts.reviews?.text === 'NONE' && (
-                  <Placeholder text={_('No reader reviews or critics’ reception found.')} />
+                <div className='flex flex-col gap-6'>
+                  {quotes.map((q) => (
+                    <QuoteCard
+                      key={q.user + q.text}
+                      quote={q.text}
+                      source={q.user}
+                      rating={q.rating}
+                    />
+                  ))}
+                </div>
+                {details!.reviewsUrl && (
+                  <button
+                    type='button'
+                    className='btn btn-ghost btn-sm mt-3 gap-1'
+                    onClick={() => openExternalUrl(details!.reviewsUrl!)}
+                  >
+                    {_('All reviews on Hardcover')} <MdOpenInNew />
+                  </button>
                 )}
-                {details?.reviews.length ? (
-                  <>
-                    <div className='mt-5 flex flex-col gap-6'>
-                      {quotes.map((q) => (
-                        <QuoteCard
-                          key={q.user + q.text}
-                          quote={q.text}
-                          source={q.user}
-                          rating={q.rating}
-                        />
-                      ))}
-                    </div>
-                    {details!.reviewsUrl && (
-                      <button
-                        type='button'
-                        className='btn btn-ghost btn-sm mt-3 gap-1'
-                        onClick={() => openExternalUrl(details!.reviewsUrl!)}
-                      >
-                        {_('All reviews on Hardcover')} <MdOpenInNew />
-                      </button>
-                    )}
-                  </>
-                ) : null}
               </>
             ) : (
               <Placeholder

@@ -243,18 +243,27 @@ ${reviewSources(m)
  */
 export const resolveCitations = (answer: string, sources: ReviewSource[]) => {
   const byId = new Map(sources.map((s) => [s.id, s]));
+  // A citation group as models write it: [h1], [h1, w1], [h1; w1].
+  const group = /\[\s*[hmw]\d+(?:\s*[,;]\s*[hmw]\d+)*\s*\]/g;
   return answer
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => line.startsWith('- '))
+    .map((line) => line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/)?.[1])
+    .filter((line): line is string => !!line)
     .flatMap((line) => {
-      const ids = [...line.matchAll(/\[([hmw]\d+)\]/g)].map((m) => m[1]!);
+      const ids = (line.match(group) ?? []).flatMap((g) => g.match(/[hmw]\d+/g) ?? []);
       if (!ids.length || ids.some((id) => !byId.has(id))) return [];
       const links = [...new Set(ids)].map((id) => {
         const s = byId.get(id)!;
         return s.url ? `[${s.label}](${s.url})` : s.label;
       });
-      return [`${line.replace(/\s*\[[hmw]\d+\]/g, '').trim()} (${links.join(', ')})`];
+      return [
+        `- ${line
+          .replace(group, '')
+          .replace(/\s+/g, ' ')
+          .replace(/\s+([.,;:])/g, '$1')
+          .trim()} (${links.join(', ')})`,
+      ];
     })
     .join('\n');
 };
@@ -301,6 +310,19 @@ export const writeText = async (
   kind: TextKind,
   material: BookMaterial,
 ): Promise<BookText> => {
+  if (kind === 'reviews' && !reviewSources(material).length) {
+    // Nothing to summarize: no reader reviews, quotes you added or critics' reception.
+    const none: BookText = {
+      bookHash,
+      kind,
+      text: 'NONE',
+      model: null,
+      edited: false,
+      updatedAt: Date.now(),
+    };
+    await saveText(appService, none);
+    return none;
+  }
   const { system, prompt } =
     kind === 'essay' ? buildEssayPrompt(material) : buildReviewSummaryPrompt(material);
   const result = await generateText({ model: textModel(ai), system, prompt });

@@ -7,9 +7,8 @@ import { formatAuthors, formatPublisher, formatTitle, getContributorNames } from
 import { fetchRating, loadRating } from './ratings';
 import { fetchBookDetails, loadBookDetails } from './details';
 import { gatherCatalogueRecord } from './openlibrary';
-import { BookMaterial, BookText, loadTexts, modelName, reviewSources, writeText } from './texts';
+import { BookMaterial, BookText, loadTexts, modelName, writeText } from './texts';
 import { readBookSample } from './bookSample';
-import { loadAddedReviews } from './addedReviews';
 import { typeFromCategories } from './bookType';
 
 /** What the AI gets about a book from its own file metadata. */
@@ -38,7 +37,6 @@ export interface EnrichResult {
   books: number;
   rated: number;
   essays: number;
-  summaries: number;
   failed: number;
 }
 
@@ -68,7 +66,7 @@ export const enrichLibrary = async (
   const stale = (t: BookText | undefined) =>
     !t || (!t.edited && (force || (rewrite && t.model !== current)));
   const todo = books.filter((b) => !b.deletedAt);
-  const result: EnrichResult = { books: todo.length, rated: 0, essays: 0, summaries: 0, failed: 0 };
+  const result: EnrichResult = { books: todo.length, rated: 0, essays: 0, failed: 0 };
   for (const [i, book] of todo.entries()) {
     if (signal?.aborted) break;
     onProgress({ done: i, total: todo.length, title: formatTitle(book.title) });
@@ -86,9 +84,8 @@ export const enrichLibrary = async (
       if (ai) {
         const texts = await loadTexts(appService, book.hash);
         const essayDue = stale(texts.essay);
-        // Reader reviews or, once looked up, Wikipedia's reception: decided below.
-        const reviewsDue = stale(texts.reviews) && (!!details?.reviews.length || !!http);
-        if (essayDue || reviewsDue) {
+        // "What readers say" is your own quotes and Hardcover's, no AI summary.
+        if (essayDue) {
           const metadata =
             book.metadata ?? (await appService.fetchBookDetails(book).catch(() => null));
           const found = http
@@ -102,17 +99,10 @@ export const enrichLibrary = async (
             details,
             found,
             bookType: typeFromCategories(book.tags),
-            sample: essayDue ? await readBookSample(appService, book) : null,
-            addedReviews: reviewsDue ? await loadAddedReviews(appService, book.hash) : [],
+            sample: await readBookSample(appService, book),
           };
-          if (essayDue) {
-            await writeText(appService, ai, book.hash, 'essay', material);
-            result.essays += 1;
-          }
-          if (reviewsDue && reviewSources(material).length) {
-            await writeText(appService, ai, book.hash, 'reviews', material);
-            result.summaries += 1;
-          }
+          await writeText(appService, ai, book.hash, 'essay', material);
+          result.essays += 1;
         }
       }
     } catch (e) {

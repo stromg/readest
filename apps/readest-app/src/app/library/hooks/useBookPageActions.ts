@@ -88,13 +88,7 @@ export const useBookPageActions = () => {
         { rewrite: mode === 'rewrite', force: mode === 'force', http: getAIFetch() },
       );
       console.warn('[enrich] done', r);
-      toast(
-        _(
-          'Library enriched: {{rated}} rated, {{essays}} essays, {{summaries}} review summaries, {{failed}} failed',
-          r,
-        ),
-        0,
-      );
+      toast(_('Library enriched: {{rated}} rated, {{essays}} essays, {{failed}} failed', r), 0);
     } catch (e) {
       console.warn('[enrich] library run failed', e);
       toast(_('Enriching failed: {{error}}', { error: String(e) }), 0);

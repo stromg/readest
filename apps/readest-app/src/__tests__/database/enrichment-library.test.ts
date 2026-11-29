@@ -70,14 +70,14 @@ describe('enrichLibrary', () => {
     const books = [book('m', 'Walden', 'Henry David Thoreau')];
 
     const first = await enrichLibrary(app, client, ai, books, () => {});
-    expect(first).toEqual({ books: 1, rated: 1, essays: 1, summaries: 1, failed: 0 });
+    expect(first).toEqual({ books: 1, rated: 1, essays: 1, failed: 0 });
     expect((await loadTexts(app, 'm')).essay?.text).toBe('An essay.');
 
     const second = await enrichLibrary(app, client, ai, books, () => {});
-    expect(second).toEqual({ books: 1, rated: 0, essays: 0, summaries: 0, failed: 0 });
+    expect(second).toEqual({ books: 1, rated: 0, essays: 0, failed: 0 });
     expect(client.searchBookDocuments).toHaveBeenCalledTimes(1);
     expect(client.getBookDetails).toHaveBeenCalledTimes(1);
-    expect(generateText).toHaveBeenCalledTimes(2);
+    expect(generateText).toHaveBeenCalledTimes(1);
   });
 
   it('counts a failing book and carries on with the next', async () => {
@@ -96,7 +96,7 @@ describe('enrichLibrary', () => {
       [book('b', 'Broken', 'X'), book('m', 'Walden', 'Henry David Thoreau')],
       () => {},
     );
-    expect(r).toEqual({ books: 2, rated: 1, essays: 0, summaries: 0, failed: 1 });
+    expect(r).toEqual({ books: 2, rated: 1, essays: 0, failed: 1 });
   });
 
   it('rewrite: replaces texts by another model, keeps edited ones and its own', async () => {
@@ -130,7 +130,7 @@ describe('enrichLibrary', () => {
     // the model answers with nothing (Ollama after its model was unloaded)
     vi.mocked(generateText).mockResolvedValueOnce({ text: '  ' } as never);
     const first = await enrichLibrary(app, null, ai, books, () => {});
-    expect(first).toEqual({ books: 1, rated: 0, essays: 0, summaries: 0, failed: 1 });
+    expect(first).toEqual({ books: 1, rated: 0, essays: 0, failed: 1 });
     expect((await loadTexts(app, 'm')).essay).toBeUndefined();
 
     // an empty essay stored by an older build counts as missing
@@ -255,9 +255,7 @@ describe('backup model for unknown authors', () => {
     vi.mocked(generateText)
       .mockResolvedValueOnce({ text: 'UNKNOWN' } as never)
       .mockResolvedValueOnce({ text: 'Edwin Abbott is the author of Flatland.' } as never);
-    const t = await writeAuthorBio(app, ai, 'OL10A', 'Edwin Abbott', '', [
-      'Flatland (2009)',
-    ]);
+    const t = await writeAuthorBio(app, ai, 'OL10A', 'Edwin Abbott', '', ['Flatland (2009)']);
     expect(t?.text).toBe('Edwin Abbott is the author of Flatland.');
     const second = vi.mocked(generateText).mock.calls[1]![0] as { prompt: string };
     expect(second.prompt).toMatch(/only through/);

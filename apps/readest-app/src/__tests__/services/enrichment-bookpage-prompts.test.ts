@@ -71,6 +71,22 @@ describe('book page prompts', () => {
     ]);
   });
 
+  it('reads the ways a model writes its bullets and grouped citations', () => {
+    const answer = [
+      '* Readers find it quiet [h1, w1]',
+      '• Critics praised it [w1][h1]',
+      '1. **Short** and calm [h1; w1].',
+      '- Mixed bag [h1, w7]',
+    ].join('\n');
+    const links =
+      '([@anna on Hardcover](https://hardcover.app/books/middlemarch/reviews), [Wikipedia](https://en.wikipedia.org/wiki/Middlemarch#Reception))';
+    expect(resolveCitations(answer, reviewSources(material())).split('\n')).toEqual([
+      `- Readers find it quiet ${links}`,
+      '- Critics praised it ([Wikipedia](https://en.wikipedia.org/wiki/Middlemarch#Reception), [@anna on Hardcover](https://hardcover.app/books/middlemarch/reviews))',
+      `- **Short** and calm. ${links}`,
+    ]);
+  });
+
   it('cites reviews you added with a quote, and leaves out link-only ones', () => {
     const m = material({
       addedReviews: [
