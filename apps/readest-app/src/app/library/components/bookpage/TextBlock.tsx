@@ -121,8 +121,9 @@ const TextBlock: React.FC<TextBlockProps> = ({
           <p className='text-neutral-content mt-2 text-xs'>
             {shown.edited
               ? _('Edited by you')
-              : _('Written by AI ({{model}}), check before trusting', {
+              : _('Written by AI ({{model}}) on {{date}}, check before trusting', {
                   model: shown.model ?? '?',
+                  date: new Date(shown.updatedAt).toLocaleDateString(),
                 })}
           </p>
         </>
