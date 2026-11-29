@@ -16,7 +16,7 @@ interface RatingsRowProps {
   hardcoverReady: boolean;
   busy: boolean;
   onFetch: (refresh: boolean) => void;
-  onSave: (source: string, value: number, count: number | null) => void;
+  onSave: (source: string, value: number, count: number | null, url: string | null) => void;
   onRemove: (source: string) => void;
 }
 
@@ -44,9 +44,12 @@ const RatingsRow: React.FC<RatingsRowProps> = ({
   onRemove,
 }) => {
   const _ = useTranslation();
-  const [editing, setEditing] = useState<{ source: string; value: string; count: string } | null>(
-    null,
-  );
+  const [editing, setEditing] = useState<{
+    source: string;
+    value: string;
+    count: string;
+    url: string;
+  } | null>(null);
 
   const startEdit = (m?: ManualRating) =>
     setEditing({
@@ -54,10 +57,14 @@ const RatingsRow: React.FC<RatingsRowProps> = ({
         m?.source ?? RATING_SOURCES.find((s) => !manual.some((r) => r.source === s)) ?? 'other',
       value: m ? String(m.rating) : '',
       count: m?.ratingsCount != null ? String(m.ratingsCount) : '',
+      url: m?.url ?? '',
     });
 
   const value = editing ? Number(editing.value.replace(',', '.')) : NaN;
-  const valid = Number.isFinite(value) && value >= 0 && value <= 5;
+  // fork: an optional link to where the rating is shown, a web address only.
+  const url = editing?.url.trim() ?? '';
+  const urlOk = !url || /^https?:\/\/\S+$/.test(url);
+  const valid = Number.isFinite(value) && value >= 0 && value <= 5 && urlOk;
 
   return (
     <div className='mt-2 flex flex-wrap items-center gap-2'>
@@ -74,6 +81,16 @@ const RatingsRow: React.FC<RatingsRowProps> = ({
               {m.ratingsCount != null && ` (${m.ratingsCount})`}
             </span>
           </button>
+          {m.url && (
+            <button
+              type='button'
+              aria-label={_('Open where this rating comes from')}
+              title={m.url}
+              onClick={() => openExternalUrl(m.url!)}
+            >
+              <MdOpenInNew />
+            </button>
+          )}
           <button type='button' aria-label={_('Remove')} onClick={() => onRemove(m.source)}>
             <MdClose />
           </button>
@@ -106,6 +123,7 @@ const RatingsRow: React.FC<RatingsRowProps> = ({
               editing.source,
               Math.round(value * 100) / 100,
               Number.isFinite(count) ? count : null,
+              url || null,
             );
             setEditing(null);
           }}
@@ -137,13 +155,24 @@ const RatingsRow: React.FC<RatingsRowProps> = ({
             value={editing.count}
             onChange={(e) => setEditing({ ...editing, count: e.target.value })}
           />
+          <input
+            className='input input-bordered input-xs eink-bordered w-56'
+            inputMode='url'
+            placeholder={_('Link (optional)')}
+            aria-label={_('Link to where the rating is shown')}
+            value={editing.url}
+            onChange={(e) => setEditing({ ...editing, url: e.target.value })}
+          />
           <button type='submit' className='btn btn-contrast btn-xs' disabled={!valid}>
             {_('Save')}
           </button>
           <button type='button' className='btn btn-ghost btn-xs' onClick={() => setEditing(null)}>
             {_('Cancel')}
           </button>
-          {editing.value && !valid && (
+          {!urlOk && (
+            <span className='text-error text-xs'>{_('The link must start with https://')}</span>
+          )}
+          {editing.value && !valid && urlOk && (
             <span className='text-error text-xs'>{_('Enter a number from 0 to 5')}</span>
           )}
         </form>
@@ -168,7 +197,7 @@ export const BigRating: React.FC<{
             value: manual[0].rating,
             count: manual[0].ratingsCount ?? 0,
             label: RATING_SOURCE_LABELS[manual[0].source] ?? manual[0].source,
-            url: null,
+            url: manual[0].url ?? null,
           }
         : null;
   if (!main) return null;

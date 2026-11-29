@@ -165,6 +165,11 @@ const migrations: Record<SchemaType, MigrationEntry[]> = {
         );
       `,
     },
+    {
+      // A link to the page a rating you entered comes from.
+      name: '2026112902_manual_rating_urls',
+      sql: `ALTER TABLE manual_ratings ADD COLUMN url TEXT;`,
+    },
   ],
   'hardcover-sync': [
     {

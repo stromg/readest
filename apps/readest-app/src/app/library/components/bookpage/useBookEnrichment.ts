@@ -101,13 +101,14 @@ export const useBookEnrichment = (book: Book) => {
   );
 
   const setManualRating = useCallback(
-    async (source: string, value: number, count: number | null) => {
+    async (source: string, value: number, count: number | null, url: string | null = null) => {
       if (!appService) return;
       const r: ManualRating = {
         bookHash: book.hash,
         source,
         rating: value,
         ratingsCount: count,
+        url,
         updatedAt: Date.now(),
       };
       await saveManualRating(appService, r);

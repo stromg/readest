@@ -7,6 +7,8 @@ export interface ManualRating {
   source: string;
   rating: number;
   ratingsCount: number | null;
+  /** fork: the page the rating comes from, when you gave one. */
+  url?: string | null;
   updatedAt: number;
 }
 
@@ -25,6 +27,7 @@ type Row = {
   source: string;
   rating: number;
   ratings_count: number | null;
+  url: string | null;
   updated_at: number;
 };
 
@@ -33,15 +36,24 @@ const fromRow = (r: Row): ManualRating => ({
   source: r.source,
   rating: r.rating,
   ratingsCount: r.ratings_count,
+  url: r.url ?? null,
   updatedAt: r.updated_at,
 });
 
-const UPSERT_SQL = `INSERT INTO manual_ratings (book_hash, source, rating, ratings_count, updated_at)
-  VALUES (?, ?, ?, ?, ?)
+const UPSERT_SQL = `INSERT INTO manual_ratings (book_hash, source, rating, ratings_count, url, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?)
   ON CONFLICT(book_hash, source) DO UPDATE SET
-    rating = excluded.rating, ratings_count = excluded.ratings_count, updated_at = excluded.updated_at`;
+    rating = excluded.rating, ratings_count = excluded.ratings_count, url = excluded.url,
+    updated_at = excluded.updated_at`;
 
-const toParams = (r: ManualRating) => [r.bookHash, r.source, r.rating, r.ratingsCount, r.updatedAt];
+const toParams = (r: ManualRating) => [
+  r.bookHash,
+  r.source,
+  r.rating,
+  r.ratingsCount,
+  r.url ?? null,
+  r.updatedAt,
+];
 
 export const loadManualRatings = (appService: AppService, bookHash: string) =>
   withDb(appService, async (db) =>

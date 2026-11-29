@@ -147,6 +147,33 @@ describe('manual ratings and texts', () => {
     ]);
   });
 
+  it('keeps the link to where a rating comes from, and carries it through backups', async () => {
+    const app = await fakeAppService();
+    const url = 'https://www.goodreads.com/book/show/1';
+    await saveManualRating(app, {
+      bookHash: 'b',
+      source: 'goodreads',
+      rating: 4.1,
+      ratingsCount: 900,
+      url,
+      updatedAt: 1,
+    });
+    expect((await loadManualRatings(app, 'b'))[0]!.url).toBe(url);
+    await saveManualRating(app, {
+      bookHash: 'b',
+      source: 'goodreads',
+      rating: 4.2,
+      ratingsCount: 900,
+      url: null,
+      updatedAt: 2,
+    });
+    expect((await loadManualRatings(app, 'b'))[0]!.url).toBeNull();
+    await importManualRatings(app, [
+      { bookHash: 'c', source: 'amazon', rating: 4.6, ratingsCount: null, url, updatedAt: 3 },
+    ]);
+    expect((await loadManualRatings(app, 'c'))[0]!.url).toBe(url);
+  });
+
   it('stores texts per kind and keeps the newer one on restore', async () => {
     const app = await fakeAppService();
     await saveText(app, {
