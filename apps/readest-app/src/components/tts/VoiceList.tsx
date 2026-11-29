@@ -9,6 +9,7 @@ import { MEDIA_OVERLAY_VOICE_ID } from '@/services/tts/mediaOverlay';
 import type { TTSVoice, TTSVoicesGroup } from '@/services/tts/types';
 import { TTSUtils } from '@/services/tts/TTSUtils';
 import { canPreviewEngine } from '@/services/tts/voicePreview';
+import { isRecommendedVoice } from '@/services/tts/recommendedVoices';
 import { getLanguageName } from '@/utils/lang';
 import { getLocale } from '@/utils/misc';
 
@@ -180,6 +181,16 @@ const VoiceList: React.FC<VoiceListProps> = ({
               ]
                 .filter(Boolean)
                 .join(' · ')}
+              {/* fork: on this line, so a long voice name keeps its room. */}
+              {isRecommendedVoice(voice) && (
+                <span
+                  className='text-success font-medium'
+                  title={_('Among the most natural voices, by reviews or the voice’s own grade')}
+                >
+                  {' · ★ '}
+                  {_('Recommended')}
+                </span>
+              )}
             </span>
           </span>
           {voice.tier && (
