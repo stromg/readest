@@ -15,6 +15,7 @@ import type { AISettings, AIProviderName } from '@/services/ai/types';
 import { exportReedyMetricsBundle } from '@/services/reedy/instrumentation';
 import { isTauriAppPlatform } from '@/services/environment';
 import { BoxedList, SettingLabel, SettingsRow, SettingsSwitchRow } from './primitives';
+import BookPagesSettings from './BookPagesSettings';
 
 type ConnectionStatus = 'idle' | 'testing' | 'success' | 'error';
 type CustomModelStatus = 'idle' | 'validating' | 'valid' | 'invalid';
@@ -665,7 +666,7 @@ const AIPanel: React.FC = () => {
           </div>
 
           {/* Model picker — populated from the endpoint's /models */}
-          <div className='flex flex-col gap-2 pe-4 py-3'>
+          <div className='flex flex-col gap-2 pe-4 py-3' data-setting-id='settings.ai.llmModel'>
             <SettingLabel>{_('LLM Model')}</SettingLabel>
             {openrouterModels.length > 0 ? (
               <select
@@ -850,6 +851,7 @@ const AIPanel: React.FC = () => {
           </div>
         </div>
       </BoxedList>
+      <BookPagesSettings />
     </div>
   );
 };

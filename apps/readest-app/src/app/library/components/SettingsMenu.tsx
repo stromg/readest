@@ -38,20 +38,7 @@ import { selectDirectory } from '@/utils/bridge';
 import { nextThemeMode } from '@/utils/ambientLight';
 import UserAvatar from '@/components/UserAvatar';
 import MenuItem from '@/components/MenuItem';
-import {
-  HardcoverClient,
-  HardcoverSyncMapStore,
-  createHardcoverTokenStore,
-  isHardcoverConnected,
-} from '@/services/hardcover';
-import { rateLibrary } from '@/services/enrichment/ratings';
-import { enrichLibrary } from '@/services/enrichment/library';
-import { getAIFetch } from '@/services/ai/utils/httpFetch';
-import { categorizeLibrary, categoryShelves } from '@/services/enrichment/categories';
-import { readBookshelves } from '@/services/bookshelves/state';
-import { saveBookshelfDraft } from '@/services/bookshelves/persistence';
 import { eventDispatcher } from '@/utils/event';
-import { ejectKobo } from '@/services/enrichment/kobo';
 import Quota from '@/components/Quota';
 import Menu from '@/components/Menu';
 import { type AppLockDialogMode, useAppLockStore } from '@/store/appLockStore';
@@ -60,9 +47,6 @@ interface SettingsMenuProps {
   onPullLibrary: (fullRefresh?: boolean, verbose?: boolean) => void;
   setIsDropdownOpen?: (isOpen: boolean) => void;
 }
-
-// One library run at a time, even if the menu remounts.
-let enrichRunning = false;
 
 const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdownOpen }) => {
   const _ = useTranslation();
@@ -113,121 +97,6 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
   };
   const { isSyncing, setLibrary } = useLibraryStore();
 
-  const handleRateLibrary = async () => {
-    setIsDropdownOpen?.(false);
-    if (!appService || !isHardcoverConnected(settings.hardcover)) return;
-    const client = new HardcoverClient(
-      settings.hardcover,
-      new HardcoverSyncMapStore(appService),
-      createHardcoverTokenStore(envConfig),
-    );
-    const books = useLibraryStore.getState().library;
-    const toast = (message: string, timeout = 2000) =>
-      eventDispatcher.dispatch('toast', { type: 'info', message, timeout });
-    toast(_('Fetching ratings…'));
-    let result;
-    try {
-      result = await rateLibrary(appService, client, books, (done, total) =>
-        toast(_('Ratings {{done}} of {{total}}', { done, total })),
-      );
-    } catch (e) {
-      console.warn('[ratings] library run failed', e);
-      toast(_('Fetching ratings failed: {{error}}', { error: String(e) }), 8000);
-      return;
-    }
-    const { rated, failed, skipped } = result;
-    toast(
-      _('Ratings done: {{rated}} fetched, {{skipped}} already had one, {{failed}} failed', {
-        rated,
-        skipped,
-        failed,
-      }),
-      6000,
-    );
-  };
-
-  const handleEnrichLibrary = async (mode: 'missing' | 'rewrite' | 'force' = 'missing') => {
-    setIsDropdownOpen?.(false);
-    console.warn('[enrich] start', mode, { appService: !!appService, enrichRunning });
-    if (!appService || enrichRunning) return;
-    enrichRunning = true;
-    const client = isHardcoverConnected(settings.hardcover)
-      ? new HardcoverClient(
-          settings.hardcover,
-          new HardcoverSyncMapStore(appService),
-          createHardcoverTokenStore(envConfig),
-        )
-      : null;
-    const ai = settings.aiSettings?.enabled ? settings.aiSettings : null;
-    const toast = (message: string, timeout = 60000) =>
-      eventDispatcher.dispatch('toast', { type: 'info', message, timeout });
-    try {
-      const r = await enrichLibrary(
-        appService,
-        client,
-        ai,
-        useLibraryStore.getState().library,
-        ({ done, total, title }) => {
-          if (!title) return;
-          console.warn(`[enrich] ${done + 1}/${total} ${title}`);
-          toast(_('Enriching {{done}} of {{total}}: {{title}}', { done: done + 1, total, title }));
-        },
-        undefined,
-        { rewrite: mode === 'rewrite', force: mode === 'force', http: getAIFetch() },
-      );
-      console.warn('[enrich] done', r);
-      toast(
-        _(
-          'Library enriched: {{rated}} rated, {{essays}} essays, {{summaries}} review summaries, {{failed}} failed',
-          r,
-        ),
-        0,
-      );
-    } catch (e) {
-      console.warn('[enrich] library run failed', e);
-      toast(_('Enriching failed: {{error}}', { error: String(e) }), 0);
-    } finally {
-      enrichRunning = false;
-    }
-  };
-
-  const handleCategorize = async () => {
-    setIsDropdownOpen?.(false);
-    const ai = settings.aiSettings;
-    if (!appService || enrichRunning || !ai?.enabled) return;
-    enrichRunning = true;
-    const toast = (message: string, timeout = 60000) =>
-      eventDispatcher.dispatch('toast', { type: 'info', message, timeout });
-    try {
-      const store = useLibraryStore.getState();
-      const r = await categorizeLibrary(
-        appService,
-        ai,
-        store.library,
-        (done, total, title) =>
-          title &&
-          toast(_('Sorting {{done}} of {{total}}: {{title}}', { done: done + 1, total, title })),
-      );
-      await store.updateBooks(envConfig, r.changed);
-      const inUse = [...new Set(useLibraryStore.getState().library.flatMap((b) => b.tags ?? []))];
-      const base = readBookshelves(useSettingsStore.getState().settings);
-      const added = categoryShelves(base, inUse);
-      if (added.length) await saveBookshelfDraft(envConfig, base, [...base, ...added]);
-      toast(
-        _('Library sorted: {{categorized}} books, {{shelves}} new shelves, {{failed}} failed', {
-          categorized: r.categorized,
-          shelves: added.length,
-          failed: r.failed,
-        }),
-        0,
-      );
-    } catch (e) {
-      console.warn('[categories] run failed', e);
-      toast(_('Sorting failed: {{error}}', { error: String(e) }), 0);
-    } finally {
-      enrichRunning = false;
-    }
-  };
   const { stats, hasActiveTransfers, setIsTransferQueueOpen } = useTransferQueue();
 
   const openTransferQueue = () => {
@@ -505,34 +374,45 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
         }
         onClick={openTransferQueue}
       />
-      {isTauriAppPlatform() && (
-        <MenuItem
-          label={_('Auto Import on File Open')}
-          toggled={isAutoImportBooksOnOpen}
-          onClick={toggleAutoImportBooksOnOpen}
-        />
-      )}
-      {isTauriAppPlatform() && (
-        <MenuItem
-          label={_('Open Last Book on Start')}
-          toggled={isOpenLastBooks}
-          onClick={toggleOpenLastBooks}
-        />
+      {/* fork: the window and start-up switches, folded into one entry. */}
+      {(isTauriAppPlatform() || appService?.hasWindow) && (
+        <MenuItem label={_('Window & Startup')}>
+          <ul className='ms-0 flex flex-col ps-0 before:hidden'>
+            {isTauriAppPlatform() && (
+              <MenuItem
+                label={_('Auto Import on File Open')}
+                toggled={isAutoImportBooksOnOpen}
+                onClick={toggleAutoImportBooksOnOpen}
+              />
+            )}
+            {isTauriAppPlatform() && (
+              <MenuItem
+                label={_('Open Last Book on Start')}
+                toggled={isOpenLastBooks}
+                onClick={toggleOpenLastBooks}
+              />
+            )}
+            {appService?.hasWindow && (
+              <MenuItem
+                label={_('Open Book in New Window')}
+                toggled={settings.openBookInNewWindow}
+                onClick={toggleOpenInNewWindow}
+              />
+            )}
+            {canToggleFullScreen(appService) && !appService?.isMacOSApp && (
+              <MenuItem label={_('Fullscreen')} onClick={handleFullScreen} />
+            )}
+            {appService?.hasWindow && (
+              <MenuItem
+                label={_('Always on Top')}
+                toggled={isAlwaysOnTop}
+                onClick={toggleAlwaysOnTop}
+              />
+            )}
+          </ul>
+        </MenuItem>
       )}
       <hr aria-hidden='true' className='border-base-200 my-1' />
-      {appService?.hasWindow && (
-        <MenuItem
-          label={_('Open Book in New Window')}
-          toggled={settings.openBookInNewWindow}
-          onClick={toggleOpenInNewWindow}
-        />
-      )}
-      {canToggleFullScreen(appService) && (
-        <MenuItem label={_('Fullscreen')} onClick={handleFullScreen} />
-      )}
-      {appService?.hasWindow && (
-        <MenuItem label={_('Always on Top')} toggled={isAlwaysOnTop} onClick={toggleAlwaysOnTop} />
-      )}
       <MenuItem
         label={themeModeLabel}
         Icon={
@@ -548,73 +428,13 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
       />
       <MenuItem label={_('Reading Statistics')} Icon={PiChartBar} onClick={openReadingStats} />
       <MenuItem label={_('Vocabulary')} Icon={PiCardsThree} onClick={openVocabulary} />
-      <MenuItem label={_('Book pages')}>
-        <ul className='ms-0 flex flex-col ps-0 before:hidden'>
-          {isHardcoverConnected(settings.hardcover) && (
-            <MenuItem label={_('Fetch ratings for library')} onClick={handleRateLibrary} />
-          )}
-          {(isHardcoverConnected(settings.hardcover) || settings.aiSettings?.enabled) && (
-            <MenuItem
-              label={_('Enrich whole library (Hardcover + AI)')}
-              onClick={() => handleEnrichLibrary()}
-            />
-          )}
-          {settings.aiSettings?.enabled && (
-            <MenuItem
-              label={_('Rewrite AI texts with current model')}
-              onClick={() => handleEnrichLibrary('rewrite')}
-            />
-          )}
-          {settings.aiSettings?.enabled && (
-            <MenuItem label={_('Sort library into categories')} onClick={handleCategorize} />
-          )}
-          {settings.aiSettings?.enabled && (
-            <MenuItem
-              label={_('Rewrite all AI texts (fresh sources)')}
-              onClick={() => handleEnrichLibrary('force')}
-            />
-          )}
-          <MenuItem
-            label={_('Fix file-name titles…')}
-            onClick={() => {
-              setIsDropdownOpen?.(false);
-              eventDispatcher.dispatch('show-title-fixes');
-            }}
-          />
-          <MenuItem
-            label={_('Authors…')}
-            onClick={() => {
-              setIsDropdownOpen?.(false);
-              eventDispatcher.dispatch('show-authors');
-            }}
-          />
-        </ul>
-      </MenuItem>
-      <MenuItem label={_('Kobo')}>
-        <ul className='ms-0 flex flex-col ps-0 before:hidden'>
-          <MenuItem
-            label={_('Update On my Kobo')}
-            onClick={() => {
-              setIsDropdownOpen?.(false);
-              eventDispatcher.dispatch('sync-kobo');
-            }}
-          />
-          <MenuItem
-            label={_('Eject Kobo')}
-            onClick={async () => {
-              setIsDropdownOpen?.(false);
-              const ok = await ejectKobo().catch(() => false);
-              eventDispatcher.dispatch('toast', {
-                type: 'info',
-                timeout: 6000,
-                message: ok
-                  ? _('Kobo ejected. Unplug it; it updates its library by itself.')
-                  : _('Could not eject the Kobo. Is it plugged in, and is another app using it?'),
-              });
-            }}
-          />
-        </ul>
-      </MenuItem>
+      <MenuItem
+        label={_('Authors…')}
+        onClick={() => {
+          setIsDropdownOpen?.(false);
+          eventDispatcher.dispatch('show-authors');
+        }}
+      />
       <MenuItem label={_('Settings')} Icon={PiGear} onClick={openSettingsDialog} />
       <hr aria-hidden='true' className='border-base-200 my-1' />
       <MenuItem label={_('Advanced Settings')}>
