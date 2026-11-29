@@ -23,8 +23,7 @@ describe('pickRatingHit', () => {
       hit('Little Women', ['Louisa May Alcott'], 48),
     ];
     expect(
-      pickRatingHit(book('Little Women: Meg, Jo, Beth and Amy', 'Louisa May Alcott'), hits)
-        ?.bookId,
+      pickRatingHit(book('Little Women: Meg, Jo, Beth and Amy', 'Louisa May Alcott'), hits)?.bookId,
     ).toBe(48);
   });
 

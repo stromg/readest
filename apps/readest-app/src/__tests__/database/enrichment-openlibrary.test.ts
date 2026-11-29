@@ -48,15 +48,13 @@ describe('pickOpenLibraryDoc', () => {
     { key: '/works/W1', title: 'Moby Grape', author_name: ['Someone'] },
     {
       key: '/works/W2',
-      title: "Moby-Dick",
+      title: 'Moby-Dick',
       author_name: ['Design Studio Press'],
       first_publish_year: 2012,
     },
   ];
   it('takes the doc sharing the title words', () => {
-    expect(pickOpenLibraryDoc(book('Moby Dick Or The Whale'), docs)?.key).toBe(
-      '/works/W2',
-    );
+    expect(pickOpenLibraryDoc(book('Moby Dick Or The Whale'), docs)?.key).toBe('/works/W2');
   });
   it('requires the surname when the book has one', () => {
     expect(pickOpenLibraryDoc(book('Moby Dick', 'Collins'), docs)).toBeNull();
@@ -92,7 +90,7 @@ describe('Open Library calls', () => {
             docs: [
               {
                 key: '/works/W2',
-                title: "Moby-Dick",
+                title: 'Moby-Dick',
                 author_name: ['DSP'],
                 author_key: ['OL9A'],
               },
@@ -102,13 +100,11 @@ describe('Open Library calls', () => {
     );
     const b = book('Moby.Dick.Or.The.Whale');
     const hit = await findBookOnOpenLibrary(app, http as unknown as typeof fetch, b);
-    expect(hit?.title).toBe("Moby-Dick");
+    expect(hit?.title).toBe('Moby-Dick');
     await findBookOnOpenLibrary(app, http as unknown as typeof fetch, b);
     expect(http).toHaveBeenCalledTimes(1);
     // the search used the decoded title, not the dotted file name
-    expect(String(http.mock.calls[0]![0])).toContain(
-      'title=Moby+Dick+Or+The+Whale',
-    );
+    expect(String(http.mock.calls[0]![0])).toContain('title=Moby+Dick+Or+The+Whale');
 
     const author = await fetchAuthorProfile(app, http as unknown as typeof fetch, 'OL9A');
     await fetchAuthorProfile(app, http as unknown as typeof fetch, 'OL9A');
@@ -129,7 +125,11 @@ describe('author works', () => {
           { key: '/works/W2', title: 'H. G. Wells 5 Books Collection Set', cover_i: 222 },
           { key: '/works/W3', title: 'Untitled notes' },
           { key: '/works/W4', title: 'מסעות גוליבר', cover_i: 333 },
-          { key: '/works/W5', title: 'Röda rummet: skildringar ur artist- och författarlivet', cover_i: 444 },
+          {
+            key: '/works/W5',
+            title: 'Röda rummet: skildringar ur artist- och författarlivet',
+            cover_i: 444,
+          },
         ],
       }),
     );
@@ -241,14 +241,18 @@ describe('trust and rejection', () => {
     );
     const f = http as unknown as typeof fetch;
     // no author in the file: a title-only match is a guess, not material for the essay
-    expect(await ol.gatherCatalogueRecord(app, f, book('The Island of Doctor Moreau', ''))).toBeNull();
+    expect(
+      await ol.gatherCatalogueRecord(app, f, book('The Island of Doctor Moreau', '')),
+    ).toBeNull();
     // but it is still offered as a suggestion
-    expect((await ol.findBookOnOpenLibrary(app, f, book('The Island of Doctor Moreau', '')))?.key).toBe(
-      '/works/YA',
-    );
+    expect(
+      (await ol.findBookOnOpenLibrary(app, f, book('The Island of Doctor Moreau', '')))?.key,
+    ).toBe('/works/YA');
     // once rejected, it is never offered again
     await ol.rejectOpenLibraryMatch(app, 'h', '/works/YA');
-    expect(await ol.findBookOnOpenLibrary(app, f, book('The Island of Doctor Moreau', ''))).toBeNull();
+    expect(
+      await ol.findBookOnOpenLibrary(app, f, book('The Island of Doctor Moreau', '')),
+    ).toBeNull();
   });
 });
 
@@ -278,7 +282,10 @@ describe('book languages', () => {
 
 describe('author portraits', () => {
   it('reads the Wikidata id from the Open Library author', () => {
-    const p = toAuthorProfile('OL1A', { name: 'Wilkie Collins', remote_ids: { wikidata: 'Q1000001' } });
+    const p = toAuthorProfile('OL1A', {
+      name: 'Wilkie Collins',
+      remote_ids: { wikidata: 'Q1000001' },
+    });
     expect(p.wikidataId).toBe('Q1000001');
   });
   it('finds the exact Wikipedia article through Wikidata, once', async () => {
@@ -300,9 +307,9 @@ describe('author portraits', () => {
     expect(isAboutAPerson(p('American author and investor'), [])).toBe(true);
     expect(isAboutAPerson(p('American illustrator and art teacher'), [])).toBe(true);
     // a namesake: Edwin Abbott the guitarist is not the geometry teacher
-    expect(isAboutAPerson(p('American guitarist'), ['Flatland: A Romance of Many Dimensions'])).toBe(
-      false,
-    );
+    expect(
+      isAboutAPerson(p('American guitarist'), ['Flatland: A Romance of Many Dimensions']),
+    ).toBe(false);
     expect(isAboutAPerson(p('English footballer'), [])).toBe(false);
     expect(isAboutAPerson(p('Topics referred to by the same term'), [])).toBe(false);
     // any description is fine when the article names one of the author's books
