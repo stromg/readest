@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Book } from '@/types/book';
+import { useSettingsStore } from '@/store/settingsStore';
+import type { SystemSettings } from '@/types/settings';
 import {
   koboDestination,
+  koboVolume,
   koboPathsFor,
   matchKoboBooks,
   type KoboBook,
@@ -61,7 +64,7 @@ describe('koboPathsFor', () => {
       kobo('/k/other', 'x3', 'Not In Library', 'Nobody'),
     ];
     expect(koboPathsFor(onKobo, library, ['a'])).toEqual(['/k/emma']);
-    expect(koboPathsFor(onKobo, library, ['a', 'b']).sort()).toEqual(['/k/middlemarch', '/k/emma']);
+    expect(koboPathsFor(onKobo, library, ['a', 'b']).sort()).toEqual(['/k/emma', '/k/middlemarch']);
     expect(koboPathsFor(onKobo, library, [])).toEqual([]);
   });
 });
@@ -74,6 +77,26 @@ describe('koboDestination', () => {
     expect(koboDestination(lib('b', 'Untitled', ''), 'pdf')).toBe(
       '/Volumes/KOBOeReader/Unknown/Untitled - Unknown.pdf',
     );
+  });
+});
+
+describe('koboVolume', () => {
+  const set = (koboVolume?: string) =>
+    useSettingsStore.setState({ settings: { koboVolume } as SystemSettings });
+
+  it('uses the mount set in Settings, and the usual one when unset or not under /Volumes', () => {
+    set('/Volumes/KOBO');
+    expect(koboVolume()).toBe('/Volumes/KOBO');
+    expect(koboDestination(lib('a', 'Emma', 'Jane Austen'), 'epub')).toBe(
+      '/Volumes/KOBO/Jane Austen/Emma - Jane Austen.epub',
+    );
+    set(undefined);
+    expect(koboVolume()).toBe('/Volumes/KOBOeReader');
+    set('/Users/someone/Books');
+    expect(koboVolume()).toBe('/Volumes/KOBOeReader');
+    set('/Volumes/KOBO/sub');
+    expect(koboVolume()).toBe('/Volumes/KOBOeReader');
+    set(undefined);
   });
 });
 

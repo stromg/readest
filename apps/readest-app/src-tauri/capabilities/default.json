@@ -71,10 +71,10 @@
           "path": "$TEMP/**/*"
         },
         {
-          "path": "/Volumes/KOBOeReader"
+          "path": "/Volumes/*"
         },
         {
-          "path": "/Volumes/KOBOeReader/**/*"
+          "path": "/Volumes/*/**/*"
         },
         {
           "path": "$APPCACHE"
@@ -174,7 +174,7 @@
         {
           "name": "eject-kobo",
           "cmd": "diskutil",
-          "args": ["eject", "/Volumes/KOBOeReader"]
+          "args": ["eject", { "validator": "^/Volumes/[^/]+$" }]
         }
       ]
     },

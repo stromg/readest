@@ -7,9 +7,17 @@ import type { ClosableFile } from '@/utils/file';
 import { makeSafeFilename } from '@/utils/misc';
 import { mainTitle, words } from './ratings';
 import { findEditions } from './editions';
+import { useSettingsStore } from '@/store/settingsStore';
 
 /** Where a Kobo running its own software mounts on macOS over USB. */
-export const KOBO_VOLUME = '/Volumes/KOBOeReader';
+export const DEFAULT_KOBO_VOLUME = '/Volumes/KOBOeReader';
+/** A Kobo mount the app may read and eject: one folder under /Volumes. */
+export const isKoboVolume = (path: string) => /^\/Volumes\/[^/]+$/.test(path);
+/** The Kobo's mount, as set in Settings → Integrations. */
+export const koboVolume = () => {
+  const set = useSettingsStore.getState().settings?.koboVolume;
+  return set && isKoboVolume(set) ? set : DEFAULT_KOBO_VOLUME;
+};
 /** The reading list of the books on the Kobo. */
 export const KOBO_LIST = 'On my Kobo';
 
@@ -28,11 +36,12 @@ export interface KoboBook {
  * Only reads: nothing on the Kobo is changed. Null when no Kobo is mounted.
  */
 export const readKoboBooks = async (appService: AppService): Promise<KoboBook[] | null> => {
-  if (!(await appService.exists(KOBO_VOLUME, 'None').catch(() => false))) return null;
-  const items = await appService.readDirectory(KOBO_VOLUME, 'None', BOOK_EXTS);
+  const volume = koboVolume();
+  if (!(await appService.exists(volume, 'None').catch(() => false))) return null;
+  const items = await appService.readDirectory(volume, 'None', BOOK_EXTS);
   const books: KoboBook[] = [];
   for (const item of items) {
-    const path = `${KOBO_VOLUME}/${item.path}`;
+    const path = `${volume}/${item.path}`;
     // Skip hidden folders (.kobo, .Trashes) and macOS "._" sidecar files.
     if (item.path.split('/').some((part) => part.startsWith('.'))) continue;
     // The directory walk can return other files (e.g. the Kobo's databases).
@@ -115,7 +124,7 @@ export const deleteFromKobo = async (appService: AppService, library: Book[], ha
 export const koboDestination = (book: Book, ext: string) => {
   const author = makeSafeFilename(book.author?.trim() || 'Unknown');
   const title = makeSafeFilename(book.title.trim());
-  return `${KOBO_VOLUME}/${author}/${title} - ${author}.${ext}`;
+  return `${koboVolume()}/${author}/${title} - ${author}.${ext}`;
 };
 
 /**
@@ -152,6 +161,6 @@ export const copyToKobo = async (appService: AppService, library: Book[], books:
  */
 export const ejectKobo = async () => {
   const { Command } = await import('@tauri-apps/plugin-shell');
-  const result = await Command.create('eject-kobo', ['eject', KOBO_VOLUME]).execute();
+  const result = await Command.create('eject-kobo', ['eject', koboVolume()]).execute();
   return result.code === 0;
 };

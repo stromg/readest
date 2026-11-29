@@ -85,7 +85,16 @@ import { getConnectorHealth } from '@/services/sync/dataFlow/log';
 import DataFlowPage from './integrations/DataFlowPage';
 import { useFlowConnectors, useFlowState } from './integrations/useFlowConnectors';
 import SubPageHeader from './SubPageHeader';
-import { BoxedList, NavigationRow, SectionTitle, SettingLabel, Tips } from './primitives';
+import {
+  BoxedList,
+  NavigationRow,
+  SectionTitle,
+  SettingLabel,
+  SettingsInput,
+  SettingsRow,
+  Tips,
+} from './primitives';
+import { DEFAULT_KOBO_VOLUME, isKoboVolume } from '@/services/enrichment/kobo';
 
 type SubPage =
   | 'kosync'
@@ -941,6 +950,34 @@ const IntegrationsPanel: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* fork: where the Kobo mounts, so no path is fixed in the code */}
+      {appService?.isMacOSApp && (
+        <BoxedList title={_('Kobo')} data-setting-id='settings.integrations.kobo'>
+          <SettingsRow
+            label={_('Kobo folder')}
+            description={_('Where the Kobo appears when plugged in, a folder under /Volumes')}
+          >
+            <SettingsInput
+              defaultValue={settings.koboVolume ?? DEFAULT_KOBO_VOLUME}
+              aria-label={_('Kobo folder')}
+              spellCheck={false}
+              onBlur={(e) => {
+                const path = e.target.value.trim().replace(/\/+$/, '');
+                if (path && !isKoboVolume(path)) {
+                  eventDispatcher.dispatch('toast', {
+                    type: 'error',
+                    message: _('The Kobo folder must be directly under /Volumes'),
+                  });
+                  return;
+                }
+                const value = !path || path === DEFAULT_KOBO_VOLUME ? undefined : path;
+                void saveSysSettings(envConfig, 'koboVolume', value);
+              }}
+            />
+          </SettingsRow>
+        </BoxedList>
       )}
     </div>
   );

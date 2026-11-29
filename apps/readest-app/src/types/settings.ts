@@ -684,6 +684,8 @@ export interface SystemSettings {
    * editions the book page lists under "Also by". Unset uses the default.
    */
   bookLanguages?: string[];
+  /** Where the Kobo mounts (macOS, a folder under /Volumes). Unset uses /Volumes/KOBOeReader. */
+  koboVolume?: string;
   /**
    * Per-device id used as the deviceId portion of every HLC this device
    * mints. Lazy-generated on first sync init via uuidv4 (mirrors

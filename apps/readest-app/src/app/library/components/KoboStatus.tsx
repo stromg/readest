@@ -3,7 +3,7 @@ import { MdEject } from 'react-icons/md';
 import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { eventDispatcher } from '@/utils/event';
-import { KOBO_VOLUME, ejectKobo } from '@/services/enrichment/kobo';
+import { ejectKobo, koboVolume } from '@/services/enrichment/kobo';
 import { useKoboStore } from '@/store/koboStore';
 
 const POLL_MS = 3000;
@@ -28,7 +28,7 @@ const KoboStatus: React.FC = () => {
     const toast = (message: string) =>
       eventDispatcher.dispatch('toast', { type: 'info', message, timeout: 5000 });
     const check = async () => {
-      const now = await appService.exists(KOBO_VOLUME, 'None').catch(() => false);
+      const now = await appService.exists(koboVolume(), 'None').catch(() => false);
       if (cancelled) return;
       if (now !== connectedRef.current && !firstRef.current) {
         if (now) toast(_('Kobo connected'));
