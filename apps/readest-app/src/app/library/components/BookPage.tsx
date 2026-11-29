@@ -19,7 +19,7 @@ import {
 } from '@/services/enrichment/texts';
 import { findEditions } from '@/services/enrichment/editions';
 import { useOpenBook } from '../hooks/useOpenBook';
-import { Pill, Placeholder, Section } from './bookpage/shared';
+import { FoldSection, Pill, Placeholder, Section } from './bookpage/shared';
 import { useBookEnrichment } from './bookpage/useBookEnrichment';
 import RatingsRow, { BigRating } from './bookpage/RatingsRow';
 import TextBlock from './bookpage/TextBlock';
@@ -28,6 +28,7 @@ import QuoteCard from './bookpage/QuoteCard';
 import { pickBlurb, shortenToWords } from './bookpage/trimBlurb';
 import ElsewhereLinks from './bookpage/ElsewhereLinks';
 import AuthorSection from './bookpage/AuthorSection';
+import SoFar from './bookpage/SoFar';
 import { useOpenSources } from './bookpage/useOpenSources';
 import { useAuthorPage } from './bookpage/useAuthorPage';
 import AuthorPageEditor from './bookpage/AuthorPageEditor';
@@ -87,6 +88,14 @@ const BookPage: React.FC<BookPageProps> = ({
   }, [appService, book]);
 
   const enrich = useBookEnrichment(book);
+  // The So far button under Start reading opens the section further down.
+  const [soFarAsked, setSoFarAsked] = useState(0);
+  const [soFarOpen, setSoFarOpen] = useState(false);
+  // The page stays mounted from book to book: each book starts with So far closed.
+  useEffect(() => {
+    setSoFarOpen(false);
+    setSoFarAsked(0);
+  }, [book.hash]);
   const { user } = useAuth();
   const [editingBook, setEditingBook] = useState(false);
   const open = useOpenSources(book);
@@ -234,6 +243,21 @@ const BookPage: React.FC<BookPageProps> = ({
               <MdOutlineMenuBook />
               {percent > 0 ? _('Continue reading') : _('Start reading')}
             </button>
+            {enrich.aiReady && (
+              <button
+                type='button'
+                className='btn btn-ghost btn-sm eink-bordered w-full rounded-full'
+                onClick={() => {
+                  setSoFarOpen(true);
+                  setSoFarAsked((n) => n + 1);
+                  document
+                    .getElementById('book-so-far')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+              >
+                {_('So far…')}
+              </button>
+            )}
             {percent > 0 && (
               <div className='w-full'>
                 <div className='bg-base-300 h-1.5 w-full rounded-full'>
@@ -559,6 +583,15 @@ const BookPage: React.FC<BookPageProps> = ({
               hardcoverUrl={enrich.rating?.url ?? null}
             />
           </Section>
+
+          {/* fork: your own reading, last and folded away */}
+          {enrich.aiReady && (
+            <div id='book-so-far'>
+              <FoldSection label={_('So far')} open={soFarOpen} onToggle={setSoFarOpen}>
+                <SoFar book={book} asked={soFarAsked} />
+              </FoldSection>
+            </div>
+          )}
         </div>
       </div>
     </div>

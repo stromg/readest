@@ -17,6 +17,41 @@ export const Section: React.FC<{
   </section>
 );
 
+/**
+ * A section folded away by default: its heading and a chevron open it. The
+ * content stays mounted when folded, so what it holds (a recap) is kept.
+ */
+export const FoldSection: React.FC<{
+  label: string;
+  count?: number;
+  open?: boolean;
+  onToggle?: (open: boolean) => void;
+  children: React.ReactNode;
+}> = ({ label, count, open: controlled, onToggle, children }) => {
+  const [own, setOwn] = useState(false);
+  const open = controlled ?? own;
+  const toggle = () => (onToggle ? onToggle(!open) : setOwn(!open));
+  return (
+    <section className='border-base-300 border-t py-6'>
+      <button
+        type='button'
+        className='flex w-full items-center justify-between gap-2 text-start'
+        aria-expanded={open}
+        onClick={toggle}
+      >
+        <h3 className='text-base-content font-serif text-xl font-semibold'>
+          {label}
+          {count != null && (
+            <span className='text-base-content/60 ms-2 font-sans text-sm font-normal'>{count}</span>
+          )}
+        </h3>
+        {open ? <MdExpandLess size={22} /> : <MdExpandMore size={22} />}
+      </button>
+      <div className={open ? 'mt-3' : 'hidden'}>{children}</div>
+    </section>
+  );
+};
+
 export const Placeholder: React.FC<{ text: string }> = ({ text }) => (
   <p className='text-neutral-content text-sm italic'>{text}</p>
 );

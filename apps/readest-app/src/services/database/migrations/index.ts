@@ -170,6 +170,22 @@ const migrations: Record<SchemaType, MigrationEntry[]> = {
       name: '2026112902_manual_rating_urls',
       sql: `ALTER TABLE manual_ratings ADD COLUMN url TEXT;`,
     },
+    {
+      // "So far" summaries: one per chapter, and the assembled recap up to a
+      // chapter, so each part of a book is summarized once.
+      name: '2026112903_so_far_summaries',
+      sql: `
+        CREATE TABLE IF NOT EXISTS so_far_summaries (
+          book_hash TEXT NOT NULL,
+          part TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          text TEXT NOT NULL,
+          model TEXT,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (book_hash, part, kind)
+        );
+      `,
+    },
   ],
   'hardcover-sync': [
     {
