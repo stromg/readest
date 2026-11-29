@@ -29,6 +29,7 @@ import { pickBlurb, shortenToWords } from './bookpage/trimBlurb';
 import ElsewhereLinks from './bookpage/ElsewhereLinks';
 import AuthorSection from './bookpage/AuthorSection';
 import SoFar from './bookpage/SoFar';
+import BookNotes from './bookpage/BookNotes';
 import { useOpenSources } from './bookpage/useOpenSources';
 import { useAuthorPage } from './bookpage/useAuthorPage';
 import AuthorPageEditor from './bookpage/AuthorPageEditor';
@@ -592,6 +593,7 @@ const BookPage: React.FC<BookPageProps> = ({
               </FoldSection>
             </div>
           )}
+          <BookNotes book={selected} onOpen={(cfi) => openBook(selected, cfi)} />
         </div>
       </div>
     </div>
