@@ -10,6 +10,8 @@ import {
   matchLibraryBooks,
 } from '@/services/enrichment/authorPages';
 import { eventDispatcher } from '@/utils/event';
+import { useSettingsStore } from '@/store/settingsStore';
+import { draftAuthorPageBio } from '@/services/enrichment/texts';
 import ImageDrop from './ImageDrop';
 
 /**
@@ -25,6 +27,33 @@ const AuthorPageEditor: React.FC<{
   const _ = useTranslation();
   const [page, setPage] = useState(initial);
   const [saving, setSaving] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+  const ai = useSettingsStore((s) => s.settings.aiSettings);
+  const bookTitles = page.books.map((b) => b.title).filter(Boolean);
+  const canDraft = !!ai?.enabled && !!page.name.trim() && bookTitles.length > 0;
+
+  // fork: a bio drafted from the name and books on this page, put in the field
+  // to edit (a corrected name decides who it is about).
+  const draftBio = async () => {
+    if (!ai || !canDraft) return;
+    setDrafting(true);
+    try {
+      const text = await draftAuthorPageBio(ai, page.name, bookTitles);
+      if (text) set({ bio: text });
+      else
+        eventDispatcher.dispatch('toast', {
+          type: 'info',
+          message: _('The AI knows nothing about this author beyond the titles.'),
+        });
+    } catch (e) {
+      eventDispatcher.dispatch('toast', {
+        type: 'error',
+        message: _('Could not write the bio: {{error}}', { error: String(e) }),
+      });
+    } finally {
+      setDrafting(false);
+    }
+  };
   const library = useLibraryStore((s) => s.library);
   const set = (patch: Partial<AuthorPage>) => setPage((p) => ({ ...p, ...patch }));
   const setBook = (i: number, patch: Partial<AuthorPageBook>) =>
@@ -74,6 +103,26 @@ const AuthorPageEditor: React.FC<{
               placeholder={_('Who the author is. Paste from anywhere and edit.')}
               onChange={(e) => set({ bio: e.target.value })}
             />
+            <div className='flex items-center justify-end gap-2'>
+              {!ai?.enabled && (
+                <span className='text-neutral-content text-xs'>
+                  {_('Turn on AI in Settings → AI')}
+                </span>
+              )}
+              <button
+                type='button'
+                className='btn btn-ghost btn-xs eink-bordered'
+                disabled={!canDraft || drafting}
+                title={
+                  bookTitles.length
+                    ? _('Draft a bio from the name and books on this page')
+                    : _('Add at least one book first')
+                }
+                onClick={() => void draftBio()}
+              >
+                {drafting ? _('Writing…') : _('Write with AI')}
+              </button>
+            </div>
           </div>
         </div>
         <p className='text-neutral-content mb-2 mt-5 text-xs font-semibold uppercase tracking-wide'>

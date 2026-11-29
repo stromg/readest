@@ -355,6 +355,37 @@ export const isFromGeneralKnowledge = (t: BookText) => !!t.model?.endsWith(GENER
 export const UNKNOWN_AUTHOR = 'UNKNOWN';
 
 /**
+ * An author described from what the model knows, the books telling it which
+ * person this is: the main model, then the backup model, each only when it
+ * knows the person; else one or two sentences through the books alone.
+ * UNKNOWN when even the books say nothing.
+ */
+const bioFromKnowledge = async (
+  ai: AISettings,
+  name: string,
+  books: string[],
+  words: number,
+): Promise<{ text: string; model: string }> => {
+  const system = `You write the short author note on a reader's personal book page. ${RULES} Never invent facts.`;
+  const ask = async (prompt: string, model?: string) =>
+    (await generateText({ model: textModel(ai, model), system, prompt })).text.trim();
+  const bookList = books.map((b) => `"${b}"`).join(', ');
+  const strict = `${name} is the author of: ${bookList}. In about ${words} words, say who this author is and what they are known for, from what you know. The books tell you which ${name} this is; never describe someone else with the same name. If you know nothing about this author beyond the titles above, answer exactly ${UNKNOWN_AUTHOR} and nothing else.`;
+  let text = await ask(strict);
+  let model = modelName(ai) ?? 'ai';
+  if (text === UNKNOWN_AUTHOR && ai.backupModel) {
+    text = await ask(strict, ai.backupModel);
+    if (text !== UNKNOWN_AUTHOR) model = ai.backupModel;
+  }
+  if (text === UNKNOWN_AUTHOR) {
+    text = await ask(
+      `${name} is the author of: ${bookList}. Write one or two sentences that describe ${name} only through these books: that they wrote them and what the books are about. No other facts about the person, and don't mention missing information. Answer exactly ${UNKNOWN_AUTHOR} if you cannot say what the books are about.`,
+    );
+  }
+  return { text, model };
+};
+
+/**
  * Write the author's short bio (~80 words). With source text (Open Library,
  * Wikipedia) it only shortens that. Without, it writes from the model's own
  * knowledge (main model, then the backup model if set), using the author's
@@ -373,31 +404,19 @@ export const writeAuthorBio = async (
   const books = bookTitles.filter(Boolean).slice(0, 8);
   const fromSource = !!source.trim();
   if (!fromSource && !books.length) return null;
-  const system = `You write the short author note on a reader's personal book page. ${RULES} Never invent facts.`;
-  const ask = async (prompt: string, model?: string) =>
-    (await generateText({ model: textModel(ai, model), system, prompt })).text.trim();
-  const bookList = books.map((b) => `"${b}"`).join(', ');
-
   let text: string;
   let usedModel = modelName(ai) ?? 'ai';
   if (fromSource) {
-    text = await ask(
-      `In about 80 words, say who ${name} is and what they are known for, with their best-known works if the source names them. Use only this source:\n\n${clip(stripHtml(source), 3000)}`,
-    );
+    const system = `You write the short author note on a reader's personal book page. ${RULES} Never invent facts.`;
+    text = (
+      await generateText({
+        model: textModel(ai),
+        system,
+        prompt: `In about 80 words, say who ${name} is and what they are known for, with their best-known works if the source names them. Use only this source:\n\n${clip(stripHtml(source), 3000)}`,
+      })
+    ).text.trim();
   } else {
-    // No source: the main model, then the backup model, each only if certain;
-    // otherwise describe the author only through the book.
-    const strict = `${name} is the author of: ${bookList}. In about 80 words, say who this author is and what they are known for, from what you know. The books tell you which ${name} this is; never describe someone else with the same name. If you know nothing about this author beyond the titles above, answer exactly ${UNKNOWN_AUTHOR} and nothing else.`;
-    text = await ask(strict);
-    if (text === UNKNOWN_AUTHOR && ai.backupModel) {
-      text = await ask(strict, ai.backupModel);
-      if (text !== UNKNOWN_AUTHOR) usedModel = ai.backupModel;
-    }
-    if (text === UNKNOWN_AUTHOR) {
-      text = await ask(
-        `${name} is the author of: ${bookList}. Write one or two sentences that describe ${name} only through these books: that they wrote them and what the books are about. No other facts about the person, and don't mention missing information. Answer exactly ${UNKNOWN_AUTHOR} if you cannot say what the books are about.`,
-      );
-    }
+    ({ text, model: usedModel } = await bioFromKnowledge(ai, name, books, 80));
   }
   if (!text) throw new Error('The model returned an empty text');
   const row: BookText = {
@@ -410,6 +429,22 @@ export const writeAuthorBio = async (
   };
   await saveText(appService, row);
   return text === UNKNOWN_AUTHOR ? null : row;
+};
+
+/**
+ * fork: a fuller bio for an author page you are writing, from the name and
+ * books on that page (a corrected name decides who it is about). Returned for
+ * you to edit, not stored. Null when the model can say nothing.
+ */
+export const draftAuthorPageBio = async (
+  ai: AISettings,
+  name: string,
+  bookTitles: string[],
+): Promise<string | null> => {
+  const books = bookTitles.filter(Boolean).slice(0, 8);
+  if (!name.trim() || !books.length) return null;
+  const { text } = await bioFromKnowledge(ai, name.trim(), books, 150);
+  return text && text !== UNKNOWN_AUTHOR ? text : null;
 };
 
 /** Words in a text. */
