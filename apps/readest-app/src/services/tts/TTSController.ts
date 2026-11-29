@@ -29,6 +29,7 @@ import { ReadestVoiceProvider } from './providers/readest';
 import { OpenAICompatibleSpeechProvider } from './providers/openaiCompatible';
 import type { CustomTTSService } from '@/types/customTTS';
 import { getSignedInToken, isCustomTTSAllowed } from '@/utils/access';
+import { isLocalTTSService, usableTTSServices } from './localTTS';
 import { SectionTimeline, TimelineSentence } from './SectionTimeline';
 import { estimateSentenceSeconds, hydrateProvisionalDurations } from './ttsDuration';
 import { DownloadableSentence, SectionEnumerator, TTSDownloader } from './TTSDownloader';
@@ -339,9 +340,11 @@ export class TTSController extends EventTarget {
       this,
       appService,
     );
+    // fork: a local speech server works without Premium; online ones still need it.
     const customProvider = new OpenAICompatibleSpeechProvider(
-      () => this.#customTTSServices(),
-      async () => isCustomTTSAllowed(getSignedInToken()),
+      () => usableTTSServices(this.#customTTSServices(), isCustomTTSAllowed(getSignedInToken())),
+      async () =>
+        isCustomTTSAllowed(getSignedInToken()) || this.#customTTSServices().some(isLocalTTSService),
     );
     this.ttsCustomClient = new BufferedTTSClient(
       cacheStore ? new CachingProvider(customProvider, cacheStore) : customProvider,

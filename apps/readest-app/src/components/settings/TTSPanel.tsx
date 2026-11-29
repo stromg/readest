@@ -3,6 +3,7 @@ import { useEnv } from '@/context/EnvContext';
 import { useAuth } from '@/context/AuthContext';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { isCustomTTSAllowed } from '@/utils/access';
+import { isLocalTTSService, usableTTSServices } from '@/services/tts/localTTS';
 import { navigateToLogin, navigateToProfile } from '@/utils/nav';
 import { useReaderStore } from '@/store/readerStore';
 import { useSettingsStore } from '@/store/settingsStore';
@@ -46,6 +47,7 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
   const { token, user } = useAuth();
   const hasPremium = isCustomTTSAllowed(token);
   const [showCustomServices, setShowCustomServices] = useState(false);
+  const [showLocalServices, setShowLocalServices] = useState(false);
   const [returnTo, setReturnTo] = useState(() => returnToVoices);
   const [showVoices, setShowVoices] = useState(returnTo !== null);
   // Spent on this mount: a later open of Settings starts on this panel again.
@@ -153,8 +155,9 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
     let current = true;
     loadVoiceLibrary({
       appService,
-      customServices: getEnabledCustomTTSServices,
-      customAllowed: hasPremium,
+      // fork: local speech servers work without Premium.
+      customServices: () => usableTTSServices(getEnabledCustomTTSServices(), hasPremium),
+      customAllowed: hasPremium || getEnabledCustomTTSServices().some(isLocalTTSService),
     }).then((library) => current && setVoiceLibrary(library));
     return () => {
       current = false;
@@ -254,6 +257,14 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
     );
   }
 
+  if (showLocalServices) {
+    return (
+      <div className='w-full'>
+        <CustomTTSServices localOnly onBack={() => setShowLocalServices(false)} />
+      </div>
+    );
+  }
+
   return (
     <div className='my-4 w-full space-y-6'>
       <BoxedList title={_('Voices')} cardClassName='overflow-hidden'>
@@ -262,6 +273,12 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
           status={`${getVoiceLanguageName(voiceLang)} · ${defaultVoiceName ?? _('Automatic')}`}
           onClick={() => setShowVoices(true)}
           data-setting-id='settings.tts.voices'
+        />
+        <NavigationRow
+          title={_('Local TTS')}
+          status={_('A speech server on your own network, e.g. Kokoro')}
+          onClick={() => setShowLocalServices(true)}
+          data-setting-id='settings.tts.localServices'
         />
         <NavigationRow
           title={_('Custom TTS Services')}

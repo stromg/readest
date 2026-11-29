@@ -94,7 +94,7 @@ const lookupBank = () =>
     selection: { before: 'along the', after: 'until dusk.', bookTitle: 'River', targetLang: 'fr' },
   });
 
-const customTTSReady = () => {
+const customTTSReady = (baseUrl = 'https://api.openai.com/v1') => {
   const view = {
     renderer: { primaryIndex: 0, getContents: vi.fn().mockReturnValue([]) },
     book: { sections: [] },
@@ -106,7 +106,7 @@ const customTTSReady = () => {
     {
       id: 'kokoro',
       name: 'Kokoro',
-      baseUrl: 'http://192.168.1.70:8880/v1',
+      baseUrl,
       model: 'tts-1',
       voices: 'af_heart',
       addedAt: 1,
@@ -161,11 +161,15 @@ describe('premium gates of user-configured endpoints while the session cannot re
     expect(mocks.lookupInContext).not.toHaveBeenCalled();
     expect(await canAskAIForHint()).toBe(false);
     expect(await customTTSReady()).toBe(false);
+    // fork: a speech server on the local network works without Premium.
+    expect(await customTTSReady('http://192.168.1.70:8880/v1')).toBe(true);
   });
 
   it('keeps them closed once signed out', async () => {
     expect(await lookupBank()).toEqual({ ok: false, reason: 'unsupported' });
     expect(await canAskAIForHint()).toBe(false);
     expect(await customTTSReady()).toBe(false);
+    // fork: a speech server on the local network works without Premium.
+    expect(await customTTSReady('http://192.168.1.70:8880/v1')).toBe(true);
   });
 });

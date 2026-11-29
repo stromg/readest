@@ -112,11 +112,14 @@ const parseVoiceList = (body: unknown): ListedVoice[] => {
   if (!Array.isArray(list)) return [];
   return list.flatMap((item: unknown) => {
     if (typeof item === 'string') return [{ name: item }];
-    const { id, name, lang, language } = (item ?? {}) as Record<string, unknown>;
+    const { id, name, lang, language, overall_grade } = (item ?? {}) as Record<string, unknown>;
     const voice = typeof id === 'string' ? id : typeof name === 'string' ? name : null;
     if (!voice) return [];
     const stated = typeof lang === 'string' ? lang : typeof language === 'string' ? language : '';
-    const label = typeof name === 'string' && name.trim() ? name.trim() : undefined;
+    const named = typeof name === 'string' && name.trim() ? name.trim() : undefined;
+    // fork: Kokoro-FastAPI grades its voices (A best); show it, e.g. "af_heart (A)".
+    const grade = typeof overall_grade === 'string' && overall_grade.trim();
+    const label = grade ? `${named ?? voice} (${grade})` : named;
     return [{ name: voice, ...(stated && { lang: stated }), ...(label && { label }) }];
   });
 };

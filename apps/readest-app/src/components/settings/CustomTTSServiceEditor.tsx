@@ -17,6 +17,7 @@ import {
   SettingsSwitchRow,
 } from './primitives';
 import SubPageHeader from './SubPageHeader';
+import { isLocalTTSService } from '@/services/tts/localTTS';
 
 const BASE_URL_PRESETS = [
   'https://api.openai.com/v1',
@@ -43,20 +44,31 @@ const Field: React.FC<{ id: string; label: string; children: React.ReactNode }> 
 
 interface CustomTTSServiceEditorProps {
   service?: CustomTTSService;
+  /** fork: Local TTS only takes a server on this computer or the local network. */
+  requireLocal?: boolean;
   onBack: () => void;
 }
 
-const CustomTTSServiceEditor: React.FC<CustomTTSServiceEditorProps> = ({ service, onBack }) => {
+const CustomTTSServiceEditor: React.FC<CustomTTSServiceEditorProps> = ({
+  service,
+  requireLocal = false,
+  onBack,
+}) => {
   const _ = useTranslation();
   const { envConfig } = useEnv();
   const [draft, setDraft] = useState<Draft>(
-    service ?? { name: '', baseUrl: BASE_URL_PRESETS[0]!, model: MODEL_PRESETS[0]! },
+    service ??
+      (requireLocal
+        ? { name: 'Kokoro', baseUrl: 'http://localhost:8880/v1', model: 'kokoro' }
+        : { name: '', baseUrl: BASE_URL_PRESETS[0]!, model: MODEL_PRESETS[0]! }),
   );
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState('');
   const [voiceCount, setVoiceCount] = useState<number | null>(null);
 
-  const canSave = !!draft.name.trim() && !!draft.baseUrl.trim() && !!draft.model.trim();
+  const notLocal = requireLocal && !!draft.baseUrl.trim() && !isLocalTTSService(draft);
+  const canSave =
+    !!draft.name.trim() && !!draft.baseUrl.trim() && !!draft.model.trim() && !notLocal;
 
   const update = (patch: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...patch }));
@@ -134,7 +146,7 @@ const CustomTTSServiceEditor: React.FC<CustomTTSServiceEditorProps> = ({ service
   return (
     <div className='my-4 w-full space-y-6'>
       <SubPageHeader
-        parentLabel={_('Custom TTS Services')}
+        parentLabel={requireLocal ? _('Local TTS') : _('Custom TTS Services')}
         currentLabel={service ? service.name : _('Add TTS Service')}
         description={_(
           'Use your own API key with an OpenAI-compatible speech service. Requests go directly from this device to the service.',
@@ -163,6 +175,13 @@ const CustomTTSServiceEditor: React.FC<CustomTTSServiceEditorProps> = ({ service
             list='custom-tts-base-urls'
             placeholder={BASE_URL_PRESETS[0]}
           />
+          {notLocal && (
+            <p className='text-warning text-xs'>
+              {_(
+                'Local TTS takes a server on this computer or your network (localhost, 192.168.x.x, …). Online services go under Custom TTS Services.',
+              )}
+            </p>
+          )}
           <datalist id='custom-tts-base-urls'>
             {BASE_URL_PRESETS.map((url) => (
               <option key={url} value={url} />
