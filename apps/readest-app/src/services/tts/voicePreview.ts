@@ -24,6 +24,8 @@ export interface VoicePreview {
   // The language the text is in.
   lang: string;
   text: string;
+  /** fork: the speed to preview at; unset follows the reading speed. */
+  rate?: number;
 }
 
 export const READEST_TTS_ENGINE = 'readest-tts';
@@ -190,7 +192,7 @@ export const playVoicePreview = async (
   }: { onStart?: () => void; customServices?: () => CustomTTSService[] } = {},
 ): Promise<void> => {
   const { engine, voiceId, lang, text } = preview;
-  const rate = getPlayerRate();
+  const rate = preview.rate ?? getPlayerRate();
   if (engine === WEB_SPEECH_ENGINE) {
     onStart();
     return speakWebSpeech(preview, rate, signal);

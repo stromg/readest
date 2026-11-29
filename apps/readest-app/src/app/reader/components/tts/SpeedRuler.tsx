@@ -36,4 +36,28 @@ const SpeedRuler = ({ rate, onSelect }: SpeedRulerProps) => {
   );
 };
 
+/** fork: the common speeds, one tap each (the ruler still sets any speed). */
+export const SPEED_PRESETS = [0.75, 1, 1.25, 1.5, 2];
+
+export const SpeedPresets = ({ rate, onSelect }: SpeedRulerProps) => {
+  const _ = useTranslation();
+  return (
+    <div className='flex flex-wrap justify-center gap-2' role='group' aria-label={_('Speed')}>
+      {SPEED_PRESETS.map((preset) => (
+        <button
+          key={preset}
+          type='button'
+          aria-pressed={Math.abs(rate - preset) < 0.01}
+          className={`btn btn-sm min-w-14 rounded-full ${
+            Math.abs(rate - preset) < 0.01 ? 'btn-contrast' : 'btn-ghost eink-bordered'
+          }`}
+          onClick={() => onSelect(preset)}
+        >
+          {formatRate(preset)}
+        </button>
+      ))}
+    </div>
+  );
+};
+
 export default SpeedRuler;

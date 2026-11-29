@@ -23,7 +23,7 @@ const previewKey = (group: TTSVoicesGroup, voice: TTSVoice) => `${group.engine}\
 // last played (the caller clears it with `clearPausedReading`). `onLeave` runs
 // just before a preview leaves for sign-in instead of playing.
 export const useVoicePreview = (
-  getText: (voice: TTSVoice) => { text: string; lang: string },
+  getText: (voice: TTSVoice) => { text: string; lang: string; rate?: number },
   onLeave?: () => void,
 ) => {
   const _ = useTranslation();
@@ -56,12 +56,12 @@ export const useVoicePreview = (
     const controller = new AbortController();
     abortRef.current = controller;
     setActive({ key, status: 'loading' });
-    const { text, lang } = getText(voice);
+    const { text, lang, rate } = getText(voice);
     (async () => {
       try {
         if (await suspendReadingForPreview()) setPausedReading(true);
         await playVoicePreview(
-          { engine: group.engine!, voiceId: voice.id, lang, text },
+          { engine: group.engine!, voiceId: voice.id, lang, text, rate },
           controller.signal,
           {
             onStart: () => !controller.signal.aborted && setActive({ key, status: 'playing' }),

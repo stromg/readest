@@ -53,7 +53,7 @@ import TTSLyricsView from './TTSLyricsView';
 import BufferingRing from './BufferingRing';
 import { TTSLyrics, useTTSLyrics } from './useTTSLyrics';
 import { usePlayerResize } from './usePlayerResize';
-import SpeedRuler, { formatRate } from './SpeedRuler';
+import SpeedRuler, { formatRate, SpeedPresets } from './SpeedRuler';
 import TTSChaptersView from './TTSChaptersView';
 import { TTS_STOP_AT_CHAPTER_END } from '@/services/tts/TTSSessionManager';
 import type { UseTTSDownloadsResult } from '@/app/reader/hooks/useTTSDownloads';
@@ -807,7 +807,8 @@ const TTSPlayerSheet = ({
         />
       )}
       {view === 'speed' && (
-        <div className='flex w-full flex-col items-center pb-4 pt-2'>
+        <div className='flex w-full flex-col items-center gap-4 pb-4 pt-2'>
+          <SpeedPresets rate={rate} onSelect={handleSelectRate} />
           <SpeedRuler rate={rate} onSelect={handleSelectRate} />
         </div>
       )}

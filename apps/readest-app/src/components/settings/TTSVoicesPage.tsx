@@ -15,6 +15,8 @@ import { navigateToLogin, navigateToProfile } from '@/utils/nav';
 import VoiceList, { getVoiceLanguageName } from '@/components/tts/VoiceList';
 import { BoxedList, SettingsRow, SettingsSelect } from './primitives';
 import SubPageHeader from './SubPageHeader';
+import { SpeedPresets } from '@/app/reader/components/tts/SpeedRuler';
+import { useSettingsStore } from '@/store/settingsStore';
 
 interface TTSVoicesPageProps {
   library: VoiceLibrary | null;
@@ -84,13 +86,17 @@ const TTSVoicesPage: React.FC<TTSVoicesPageProps> = ({
 
   // With a book open, the page being read, else a sample in the voice's
   // language; a multilingual voice reads the chosen language's.
+  // fork: the speed voices are previewed at, starting from the reading speed.
+  const [previewRate, setPreviewRate] = useState(
+    () => useSettingsStore.getState().settings?.globalViewSettings?.ttsRate || 1,
+  );
   const preview = useVoicePreview(
     (voice: TTSVoice) => {
       const voiceLang = voice.lang === MULTILINGUAL_LANG ? lang : voice.lang;
       const pageText = bookKey ? getPagePreviewText(getBookProgress(bookKey)?.range, lang) : null;
       return pageText
-        ? { text: pageText, lang }
-        : { text: getSampleText(voiceLang), lang: voiceLang };
+        ? { text: pageText, lang, rate: previewRate }
+        : { text: getSampleText(voiceLang), lang: voiceLang, rate: previewRate };
     },
     () => onLeave(activeSection),
   );
@@ -159,6 +165,9 @@ const TTSVoicesPage: React.FC<TTSVoicesPageProps> = ({
               options={languages}
             />
           )}
+        </SettingsRow>
+        <SettingsRow label={_('Preview speed')}>
+          <SpeedPresets rate={previewRate} onSelect={setPreviewRate} />
         </SettingsRow>
       </BoxedList>
       <div className='flex flex-col gap-4'>
