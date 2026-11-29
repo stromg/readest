@@ -73,25 +73,18 @@ describe('prompts', () => {
 
   it('forbids invented facts and quotes', () => {
     const { system } = buildEssayPrompt({ ...base, details: null });
-    expect(system).toMatch(/Never invent quotes/);
+    expect(system).toMatch(/never invent quotes/i);
   });
 
-  it('tells the model not to mention reviews when there are none', () => {
-    const { prompt } = buildEssayPrompt({
-      ...base,
-      details: { ...toBookDetails(raw)!, reviews: [] },
-    });
-    expect(prompt).toMatch(/do not mention reviews/);
-    expect(prompt).not.toMatch(/Review 1/);
-  });
-
-  it('passes the reviews and lists to the model when they exist', () => {
+  it('keeps reader reviews out of the book-page text: they have their own section', () => {
     const { prompt } = buildEssayPrompt({ ...base, details: toBookDetails(raw) });
-    expect(prompt).toMatch(/Review 1 \(5\/5, 3 likes\)/);
+    expect(prompt).not.toMatch(/Review 1|\[h1\]/);
     expect(prompt).toMatch(/"Classics to read"/);
-    expect(buildReviewSummaryPrompt({ ...base, details: toBookDetails(raw) }).prompt).toMatch(
-      /Review 1/,
-    );
+  });
+
+  it('passes each review with an id to the readers-say prompt', () => {
+    const { prompt } = buildReviewSummaryPrompt({ ...base, details: toBookDetails(raw) });
+    expect(prompt).toMatch(/\[h1\] .*\(5\/5\)/);
   });
 });
 
@@ -112,6 +105,7 @@ describe('essay prompt with a catalogue record', () => {
         description: '',
         subjects: ['Robots'],
         wikipedia: '',
+        reception: null,
       },
     });
     expect(prompt).toContain('Catalogue record (Open Library, Wikipedia)');

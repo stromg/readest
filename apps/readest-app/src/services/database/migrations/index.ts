@@ -151,6 +151,20 @@ const migrations: Record<SchemaType, MigrationEntry[]> = {
         );
       `,
     },
+    {
+      // Reviews you add to a book page yourself: a quote and the original's link.
+      name: '2026112901_added_reviews',
+      sql: `
+        CREATE TABLE IF NOT EXISTS added_reviews (
+          id TEXT PRIMARY KEY,
+          book_hash TEXT NOT NULL,
+          quote TEXT NOT NULL,
+          source TEXT NOT NULL,
+          url TEXT,
+          added_at INTEGER NOT NULL
+        );
+      `,
+    },
   ],
   'hardcover-sync': [
     {

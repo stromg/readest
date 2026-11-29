@@ -16,6 +16,9 @@ import {
   loadManualRatings,
   saveManualRating,
 } from '@/services/enrichment/manualRatings';
+import { readBookSample } from '@/services/enrichment/bookSample';
+import { loadAddedReviews } from '@/services/enrichment/addedReviews';
+import { typeFromCategories } from '@/services/enrichment/bookType';
 import {
   BookMaterial,
   BookText,
@@ -137,6 +140,10 @@ export const useBookEnrichment = (book: Book) => {
           ...material,
           details,
           found,
+          bookType: typeFromCategories(book.tags),
+          sample: kind === 'essay' ? await readBookSample(appService, book) : null,
+          addedReviews:
+            kind === 'reviews' ? await loadAddedReviews(appService, book.hash).catch(() => []) : [],
         });
         setTexts((prev) => ({ ...prev, [kind]: t }));
       } catch (e) {

@@ -358,7 +358,51 @@ export interface CatalogueRecord {
   subjects: string[];
   /** Lead section of the book's Wikipedia article, when there is one. */
   wikipedia: string;
+  /** The article's Reception (or Critical reception) section: critics' views. */
+  reception: { text: string; url: string } | null;
 }
+
+const RECEPTION = /reception|critical|reviews|response/i;
+
+/**
+ * The Reception section of a Wikipedia article as plain text, or null when it
+ * has none. Two stored calls: the article's sections, then that one section.
+ */
+export const fetchWikipediaReception = async (
+  appService: AppService,
+  http: Http,
+  title: string,
+): Promise<{ text: string; url: string } | null> => {
+  const api = (params: string) =>
+    `https://en.wikipedia.org/w/api.php?action=parse&format=json&redirects=1&page=${encodeURIComponent(title)}&${params}`;
+  const sections = (await cachedCall(appService, 'wikipedia:sections', title, () =>
+    getJson(http, api('prop=sections')),
+  )) as { parse?: { sections?: { index: string; line: string; toclevel: number }[] } } | null;
+  const section = sections?.parse?.sections?.find(
+    (s) => s.toclevel === 1 && RECEPTION.test(s.line),
+  );
+  if (!section) return null;
+  const parsed = (await cachedCall(
+    appService,
+    'wikipedia:section',
+    `${title}#${section.index}`,
+    () => getJson(http, api(`prop=text&section=${section.index}`)),
+  )) as { parse?: { text?: { '*'?: string } } } | null;
+  const html = parsed?.parse?.text?.['*'] ?? '';
+  const text = html
+    .replace(/<sup[^>]*>.*?<\/sup>/gs, '')
+    .replace(/<style[^>]*>.*?<\/style>/gs, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&#\d+;|&[a-z]+;/g, ' ')
+    .replace(/\[edit\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (text.length < 80) return null;
+  return {
+    text: text.slice(0, 3000),
+    url: `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}#${encodeURIComponent(section.line.replace(/ /g, '_'))}`,
+  };
+};
 
 /**
  * Identify the book on Open Library (work record included) and look for its
@@ -388,6 +432,9 @@ export const gatherCatalogueRecord = async (
     description: work?.description ?? '',
     subjects: work?.subjects ?? [],
     wikipedia: wiki?.extract ?? '',
+    reception: wiki
+      ? await fetchWikipediaReception(appService, http, wiki.title).catch(() => null)
+      : null,
   };
 };
 

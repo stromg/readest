@@ -7,7 +7,10 @@ import { formatAuthors, formatPublisher, formatTitle, getContributorNames } from
 import { fetchRating, loadRating } from './ratings';
 import { fetchBookDetails, loadBookDetails } from './details';
 import { gatherCatalogueRecord } from './openlibrary';
-import { BookMaterial, BookText, loadTexts, modelName, writeText } from './texts';
+import { BookMaterial, BookText, loadTexts, modelName, reviewSources, writeText } from './texts';
+import { readBookSample } from './bookSample';
+import { loadAddedReviews } from './addedReviews';
+import { typeFromCategories } from './bookType';
 
 /** What the AI gets about a book from its own file metadata. */
 export const materialFromBook = (
@@ -83,7 +86,8 @@ export const enrichLibrary = async (
       if (ai) {
         const texts = await loadTexts(appService, book.hash);
         const essayDue = stale(texts.essay);
-        const reviewsDue = stale(texts.reviews) && !!details?.reviews.length;
+        // Reader reviews or, once looked up, Wikipedia's reception: decided below.
+        const reviewsDue = stale(texts.reviews) && (!!details?.reviews.length || !!http);
         if (essayDue || reviewsDue) {
           const metadata =
             book.metadata ?? (await appService.fetchBookDetails(book).catch(() => null));
@@ -93,12 +97,19 @@ export const enrichLibrary = async (
                 return null;
               })
             : null;
-          const material = { ...materialFromBook(book, metadata), details, found };
+          const material: BookMaterial = {
+            ...materialFromBook(book, metadata),
+            details,
+            found,
+            bookType: typeFromCategories(book.tags),
+            sample: essayDue ? await readBookSample(appService, book) : null,
+            addedReviews: reviewsDue ? await loadAddedReviews(appService, book.hash) : [],
+          };
           if (essayDue) {
             await writeText(appService, ai, book.hash, 'essay', material);
             result.essays += 1;
           }
-          if (reviewsDue) {
+          if (reviewsDue && reviewSources(material).length) {
             await writeText(appService, ai, book.hash, 'reviews', material);
             result.summaries += 1;
           }

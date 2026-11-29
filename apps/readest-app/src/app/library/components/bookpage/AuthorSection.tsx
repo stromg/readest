@@ -8,7 +8,6 @@ import type { AuthorProfile, AuthorWork, WikiSummary } from '@/services/enrichme
 import { words } from '@/services/enrichment/ratings';
 import { AuthorPage, amazonSearchUrl, draftAuthorPage } from '@/services/enrichment/authorPages';
 import BookCover from '@/components/BookCover';
-import { Clamp } from './shared';
 import RemoteImage from './RemoteImage';
 
 /**
@@ -86,9 +85,7 @@ const AuthorSection: React.FC<{
           </p>
           {bio && (
             <div className='mt-2'>
-              <Clamp maxPx={110}>
-                <p className='text-base-content text-sm leading-relaxed'>{bio}</p>
-              </Clamp>
+              <p className='text-base-content text-sm leading-relaxed'>{bio}</p>
               {page ? (
                 <p className='text-neutral-content mt-1 text-xs italic'>{_('Edited by you')}</p>
               ) : (

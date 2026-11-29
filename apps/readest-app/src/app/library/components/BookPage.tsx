@@ -5,19 +5,27 @@ import { Book } from '@/types/book';
 import { BookMetadata } from '@/libs/document';
 import { useEnv } from '@/context/EnvContext';
 import { useLibraryStore } from '@/store/libraryStore';
+import { useSettingsStore } from '@/store/settingsStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { openExternalUrl } from '@/utils/open';
-import { sanitizeHtml } from '@/utils/sanitize';
 import { formatAuthors, formatPublisher, formatTitle, getContributorNames } from '@/utils/book';
 import BookCover from '@/components/BookCover';
-import { pickQuotes } from '@/services/enrichment/texts';
+import {
+  BLURB_WORDS,
+  type BookText,
+  condenseBlurb,
+  pickQuotes,
+  wordCount,
+} from '@/services/enrichment/texts';
 import { findEditions } from '@/services/enrichment/editions';
 import { useOpenBook } from '../hooks/useOpenBook';
-import { Clamp, Pill, Placeholder, Section } from './bookpage/shared';
+import { Pill, Placeholder, Section } from './bookpage/shared';
 import { useBookEnrichment } from './bookpage/useBookEnrichment';
 import RatingsRow, { BigRating } from './bookpage/RatingsRow';
-import Stars from './bookpage/Stars';
 import TextBlock from './bookpage/TextBlock';
+import AddedReviews from './bookpage/AddedReviews';
+import QuoteCard from './bookpage/QuoteCard';
+import { pickBlurb, shortenToWords } from './bookpage/trimBlurb';
 import ElsewhereLinks from './bookpage/ElsewhereLinks';
 import AuthorSection from './bookpage/AuthorSection';
 import { useOpenSources } from './bookpage/useOpenSources';
@@ -103,30 +111,6 @@ const BookPage: React.FC<BookPageProps> = ({
   const published = year ? String(Number(year)) : '';
   const publisher = metadata?.publisher ? formatPublisher(metadata.publisher) : '';
 
-  // Shelf relations from local data only: same author, shared category tags
-  // (from "Sort library into categories"), or shared subjects.
-  const related = useMemo(() => {
-    const subjectSet = new Set(subjects.map((s) => s.toLowerCase()));
-    const tagSet = new Set(book.tags ?? []);
-    return library
-      .filter((b) => !b.deletedAt && !editions.some((e) => e.hash === b.hash))
-      .map((b) => {
-        const sameAuthor = !!book.author && b.author === book.author;
-        const shared = [
-          ...(b.tags ?? []).filter((t) => tagSet.has(t)),
-          ...getContributorNames(b.metadata?.subject).filter((s) =>
-            subjectSet.has(s.toLowerCase()),
-          ),
-        ];
-        return { book: b, sameAuthor, shared };
-      })
-      .filter((r) => r.sameAuthor || r.shared.length > 0)
-      .sort(
-        (a, b) => Number(b.sameAuthor) - Number(a.sameAuthor) || b.shared.length - a.shared.length,
-      )
-      .slice(0, 8);
-  }, [library, book, subjects, editions]);
-
   const title = formatTitle(book.title).replace(/\u00a0/g, ' ') || _('Untitled');
   const author = formatAuthors(book.author, book.primaryLanguage) || _('Unknown');
   const material = {
@@ -138,12 +122,40 @@ const BookPage: React.FC<BookPageProps> = ({
     fileDescription: metadata?.description,
   };
   const { details, texts, busy } = enrich;
+  const blurb = pickBlurb({
+    file: metadata?.description,
+    hardcover: details?.description,
+    openLibrary: open.workDescription,
+  });
+  // fork: a long description is condensed by the AI once (stored), and cut at a
+  // sentence until then or without AI.
+  const blurbIsLong = !!blurb && wordCount(blurb.text) > BLURB_WORDS;
+  const [condensed, setCondensed] = useState<BookText | null>(null);
+  const shownCondensed = condensed ?? texts.blurb ?? null;
+  useEffect(() => {
+    const ai = useSettingsStore.getState().settings.aiSettings;
+    if (!appService || !blurbIsLong || !blurb || texts.blurb || condensed || !ai?.enabled) return;
+    let cancelled = false;
+    condenseBlurb(appService, ai, book.hash, blurb.text)
+      .then((t) => !cancelled && setCondensed(t))
+      .catch((e) => console.warn('[blurb] condensing failed', e));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appService, book.hash, blurbIsLong, texts.blurb]);
+  const blurbText = !blurb
+    ? ''
+    : !blurbIsLong
+      ? blurb.text
+      : (shownCondensed?.text ?? shortenToWords(blurb.text, BLURB_WORDS));
   const quotes = pickQuotes(details);
   const genres = [...new Set([...(details?.genres ?? []), ...subjects])].slice(0, 8);
   const moods = details?.moods.slice(0, 5) ?? [];
 
   return (
-    <div className='bg-base-100 fixed inset-0 z-40 overflow-y-auto pt-[env(safe-area-inset-top)]'>
+    // fork: the page's texts can be selected and copied (the library around it can't).
+    <div className='bg-base-100 fixed inset-0 z-40 select-text overflow-y-auto pt-[env(safe-area-inset-top)]'>
       <div className='mx-auto max-w-5xl px-6 pb-16 pt-8'>
         <button
           type='button'
@@ -350,17 +362,37 @@ const BookPage: React.FC<BookPageProps> = ({
               </div>
             )}
 
+            {/* fork: the publisher's description (the file's, else Hardcover's or Open
+                Library's) first, then the AI's sections. */}
+            {blurb && (
+              <div className='mt-6'>
+                <h4 className='text-neutral-content mb-2 text-xs font-semibold uppercase tracking-wide'>
+                  {blurb.source === 'file'
+                    ? _('From the book')
+                    : blurb.source === 'hardcover'
+                      ? _('From Hardcover')
+                      : _('From Open Library')}
+                </h4>
+                <div className='prose prose-sm text-base-content max-w-none'>
+                  {blurbText.split(/\n\s*\n/).map((para) => (
+                    <p key={para.slice(0, 40)}>{para}</p>
+                  ))}
+                </div>
+                {blurbIsLong && shownCondensed && (
+                  <p className='text-neutral-content mt-1 text-xs italic'>{_('Shortened by AI')}</p>
+                )}
+              </div>
+            )}
+
             <div className='mt-6'>
-              <Clamp maxPx={170}>
-                <TextBlock
-                  text={texts.essay}
-                  busy={busy === 'essay'}
-                  canWrite={enrich.aiReady}
-                  writeLabel={_('Write with AI')}
-                  onWrite={() => enrich.generate('essay', material)}
-                  onSave={(t) => enrich.editText('essay', t)}
-                />
-              </Clamp>
+              <TextBlock
+                text={texts.essay}
+                busy={busy === 'essay'}
+                canWrite={enrich.aiReady}
+                writeLabel={_('Write with AI')}
+                onWrite={() => enrich.generate('essay', material)}
+                onSave={(t) => enrich.editText('essay', t)}
+              />
               {!enrich.aiReady && !texts.essay && (
                 <Placeholder
                   text={_('Turn on AI in Settings → AI to have this written for you.')}
@@ -409,47 +441,45 @@ const BookPage: React.FC<BookPageProps> = ({
 
         <div className='mt-10'>
           <Section label={_('What readers say')}>
-            {details?.reviews.length ? (
+            {/* fork: readers (Hardcover) and critics (Wikipedia's reception), with sources. */}
+            {details?.reviews.length ||
+            (texts.reviews && texts.reviews.text !== 'NONE') ||
+            enrich.aiReady ? (
               <>
                 <TextBlock
-                  text={texts.reviews}
+                  text={texts.reviews?.text === 'NONE' ? undefined : texts.reviews}
                   busy={busy === 'reviews'}
                   canWrite={enrich.aiReady}
-                  writeLabel={_('Summarize reviews with AI')}
+                  writeLabel={_('Summarize readers and critics with AI')}
                   onWrite={() => enrich.generate('reviews', material)}
                   onSave={(t) => enrich.editText('reviews', t)}
                 />
-                <div className='mt-5 grid gap-4 md:grid-cols-3'>
-                  {quotes.map((q) => (
-                    <figure
-                      key={q.user + q.text}
-                      className='eink-bordered bg-base-200 relative rounded-xl p-5 pt-8'
-                    >
-                      <span
-                        aria-hidden='true'
-                        className='text-base-content/15 absolute start-3 top-0 font-serif text-6xl leading-none'
-                      >
-                        “
-                      </span>
-                      <blockquote className='text-base-content font-serif text-base leading-relaxed'>
-                        {q.text}
-                      </blockquote>
-                      <figcaption className='text-neutral-content mt-3 flex items-center gap-2 text-xs'>
-                        {q.rating != null && <Stars value={q.rating} className='text-sm' />}
-                        <span>{q.user}</span>
-                      </figcaption>
-                    </figure>
-                  ))}
-                </div>
-                {details.reviewsUrl && (
-                  <button
-                    type='button'
-                    className='btn btn-ghost btn-sm mt-3 gap-1'
-                    onClick={() => openExternalUrl(details.reviewsUrl!)}
-                  >
-                    {_('All reviews on Hardcover')} <MdOpenInNew />
-                  </button>
+                {texts.reviews?.text === 'NONE' && (
+                  <Placeholder text={_('No reader reviews or critics’ reception found.')} />
                 )}
+                {details?.reviews.length ? (
+                  <>
+                    <div className='mt-5 flex flex-col gap-6'>
+                      {quotes.map((q) => (
+                        <QuoteCard
+                          key={q.user + q.text}
+                          quote={q.text}
+                          source={q.user}
+                          rating={q.rating}
+                        />
+                      ))}
+                    </div>
+                    {details!.reviewsUrl && (
+                      <button
+                        type='button'
+                        className='btn btn-ghost btn-sm mt-3 gap-1'
+                        onClick={() => openExternalUrl(details!.reviewsUrl!)}
+                      >
+                        {_('All reviews on Hardcover')} <MdOpenInNew />
+                      </button>
+                    )}
+                  </>
+                ) : null}
               </>
             ) : (
               <Placeholder
@@ -460,6 +490,7 @@ const BookPage: React.FC<BookPageProps> = ({
                 }
               />
             )}
+            <AddedReviews bookHash={book.hash} />
           </Section>
 
           {(open.author || authorPage.page || book.author?.trim()) && (
@@ -516,43 +547,6 @@ const BookPage: React.FC<BookPageProps> = ({
               onSave={authorPage.save}
               onClose={() => setEditingAuthor(null)}
             />
-          )}
-
-          {related.length > 0 && (
-            <Section label={_('Also on your shelf')}>
-              <div className='flex gap-4 overflow-x-auto pb-2'>
-                {related.map(({ book: b, sameAuthor, shared }) => (
-                  <button
-                    key={b.hash}
-                    type='button'
-                    className='group w-28 flex-none text-start'
-                    onClick={() => openBook(b)}
-                    title={sameAuthor ? _('Same author') : shared.slice(0, 3).join(', ')}
-                  >
-                    <div className='aspect-[28/41] w-28 rounded shadow-md transition-transform group-hover:-translate-y-1'>
-                      <BookCover mode='list' book={b} />
-                    </div>
-                    <p className='text-base-content mt-2 line-clamp-2 text-xs font-medium'>
-                      {formatTitle(b.title)}
-                    </p>
-                    <p className='text-neutral-content truncate text-[11px]'>
-                      {sameAuthor ? _('Same author') : shared[0]}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            </Section>
-          )}
-
-          {metadata?.description && (
-            <Section label={_('From the book')}>
-              <Clamp>
-                <div
-                  className='prose prose-sm text-base-content max-w-none'
-                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(metadata.description) }}
-                />
-              </Clamp>
-            </Section>
           )}
 
           {(details?.lists.length ?? 0) > 0 && (

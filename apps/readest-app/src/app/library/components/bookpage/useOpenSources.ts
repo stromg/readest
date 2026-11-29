@@ -24,6 +24,7 @@ import {
   isAboutAPerson,
   wikipediaTitleFromWikidata,
   rejectOpenLibraryMatch,
+  fetchOpenLibraryWork,
 } from '@/services/enrichment/openlibrary';
 
 /**
@@ -38,6 +39,8 @@ export const useOpenSources = (book: Book) => {
   const [wiki, setWiki] = useState<WikiSummary | null>(null);
   const [works, setWorks] = useState<AuthorWork[]>([]);
   const [shortBio, setShortBio] = useState<BookText | null>(null);
+  // Open Library's description of the work, for books whose file has none.
+  const [workDescription, setWorkDescription] = useState('');
   const ai = useSettingsStore((s) => s.settings.aiSettings);
   const languages = useSettingsStore((s) => s.settings.bookLanguages);
   // The bio's sources as last gathered, so "Rewrite bio" writes from the current ones.
@@ -53,6 +56,11 @@ export const useOpenSources = (book: Book) => {
         const found = await findBookOnOpenLibrary(appService, http, book);
         if (cancelled) return;
         setOlBook(found);
+        if (found?.key && hasKnownAuthor(book)) {
+          fetchOpenLibraryWork(appService, http, found.key)
+            .then((work) => !cancelled && setWorkDescription(work?.description ?? ''))
+            .catch(() => {});
+        }
         // Without a known author the match is only a suggestion: no author section.
         const key = hasKnownAuthor(book) ? found?.authorKeys[0] : undefined;
         if (!key) return;
@@ -162,6 +170,7 @@ export const useOpenSources = (book: Book) => {
     setWorks([]);
     setShortBio(null);
     setWiki(null);
+    setWorkDescription('');
   };
 
   return {
@@ -170,6 +179,7 @@ export const useOpenSources = (book: Book) => {
     wiki,
     works,
     shortBio,
+    workDescription,
     suggestion,
     reject,
     rewriteBio,
